@@ -151,6 +151,67 @@ namespace Backend.Application.Services.DrugInteractionService
             }
         }
 
+        public async Task<VerifiedDrugDataDto> GetVerifiedDrugDataAsync(IEnumerable<string?> atcCodes)
+        {
+            var result = new VerifiedDrugDataDto();
+
+            var distinctAtcCodes = atcCodes
+                .Where(code => !string.IsNullOrWhiteSpace(code))
+                .Select(code => code!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (distinctAtcCodes.Count == 0)
+            {
+                return result;
+            }
+
+            try
+            {
+                var drugBankIdByAtcCode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var atcCode in distinctAtcCodes)
+                {
+                    var drugBankId = await _interactionRepository.GetDrugBankIdByAtcCodeAsync(atcCode);
+                    if (!string.IsNullOrEmpty(drugBankId))
+                    {
+                        drugBankIdByAtcCode[atcCode] = drugBankId;
+                    }
+                }
+
+                if (drugBankIdByAtcCode.Count == 0)
+                {
+                    return result;
+                }
+
+                var drugBankIds = drugBankIdByAtcCode.Values.Distinct().ToList();
+                var detailsByDrugBankId = (await _interactionRepository.GetDrugDetailsAsync(drugBankIds))
+                    .GroupBy(d => d.DrugBankId)
+                    .ToDictionary(g => g.Key, g => g.First());
+
+                foreach (var (atcCode, drugBankId) in drugBankIdByAtcCode)
+                {
+                    if (detailsByDrugBankId.TryGetValue(drugBankId, out var detail) && !string.IsNullOrWhiteSpace(detail.Toxicity))
+                    {
+                        result.SideEffectsByAtcCode[atcCode] = await TranslateSafeAsync(detail.Toxicity);
+                    }
+                }
+
+                var interactions = await _interactionRepository.GetInteractionsAmongAsync(drugBankIds);
+                foreach (var interaction in interactions.GroupBy(i => new { i.TargetName, i.Description }).Select(g => g.First()))
+                {
+                    var translatedDescription = await TranslateSafeAsync(interaction.Description);
+                    result.Interactions.Add($"Wechselwirkung mit {interaction.TargetName}: {translatedDescription}");
+                }
+            }
+            catch
+            {
+                // Ohne geprüfte Daten darf die KI keine Angaben machen; sie meldet dann "keine geprüften Angaben"
+                return new VerifiedDrugDataDto();
+            }
+
+            return result;
+        }
+
         private async Task<string> TranslateSafeAsync(string? text)
         {
             if (string.IsNullOrWhiteSpace(text)) return string.Empty;

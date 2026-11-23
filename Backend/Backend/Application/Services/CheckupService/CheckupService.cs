@@ -4,6 +4,8 @@ using Backend.Application.Repositories;
 using Backend.Application.Services.CheckupService.Dto;
 using Backend.Domain.Entities;
 using Backend.Application.Services.AIService;
+using Backend.Application.Services.DrugInteractionService;
+using Backend.Application.Services.DrugInteractionService.Dto;
 using Microsoft.Extensions.Options;
 
 namespace Backend.Application.Services.CheckupService
@@ -15,6 +17,7 @@ namespace Backend.Application.Services.CheckupService
         private readonly IMedicationRepository _medicationRepository;
         private readonly IPatientSymptomRepository _patientSymptomRepository;
         private readonly ICommunicationLevelRepository _communicationLevelRepository;
+        private readonly IDrugInteractionService _drugInteractionService;
         private readonly IAiClient _aiClient;
         private readonly string _checkupSummaryEndpoint;
 
@@ -26,6 +29,7 @@ namespace Backend.Application.Services.CheckupService
             IMedicationRepository medicationRepository,
             IPatientSymptomRepository patientSymptomRepository,
             ICommunicationLevelRepository communicationLevelRepository,
+            IDrugInteractionService drugInteractionService,
             IAiClient aiClient,
             IOptions<AiServiceOptions> options)
         {
@@ -34,6 +38,7 @@ namespace Backend.Application.Services.CheckupService
             _medicationRepository = medicationRepository;
             _patientSymptomRepository = patientSymptomRepository;
             _communicationLevelRepository = communicationLevelRepository;
+            _drugInteractionService = drugInteractionService;
             _aiClient = aiClient;
             _checkupSummaryEndpoint = options.Value.CheckupSummaryEndpoint;
         }
@@ -96,17 +101,22 @@ namespace Backend.Application.Services.CheckupService
                 }).ToList()
             };
 
+            // Medizinische Angaben zu Medikamenten (Nebenwirkungen, Wechselwirkungen) darf die KI
+            // nur aus diesen geprüften Wirkstoffdaten übernehmen, nicht aus eigenem Wissen
+            var verifiedDrugData = await _drugInteractionService.GetVerifiedDrugDataAsync(response.Medications.Select(m => m.AtcCode));
+
             // Ein KI-Fehler bricht den Checkup nicht ab: Die Daten werden trotzdem geliefert,
             // der Fehler steht in AiSummaryError, damit das Frontend ihn anzeigen kann
             (response.AiSummary, response.AiSummaryError) = await CallAiServiceForCheckupSummary(
                 response,
+                verifiedDrugData,
                 communicationLevel?.Name ?? "L1",
                 communicationLevel?.KiPrompt ?? string.Empty);
 
             return ServiceResult<CheckupSummaryResponse>.Success(response);
         }
 
-        private async Task<(string? Summary, string? Error)> CallAiServiceForCheckupSummary(CheckupSummaryResponse data, string langLevel, string kiPrompt)
+        private async Task<(string? Summary, string? Error)> CallAiServiceForCheckupSummary(CheckupSummaryResponse data, VerifiedDrugDataDto verifiedDrugData, string langLevel, string kiPrompt)
         {
             var payload = new
             {
@@ -130,8 +140,13 @@ namespace Backend.Application.Services.CheckupService
                     intakeStartDate = m.IntakeStartDate,
                     endDate = m.EndDate,
                     indication = m.Indication,
-                    atcCode = m.AtcCode
+                    atcCode = m.AtcCode,
+                    verifiedSideEffects = m.AtcCode != null && verifiedDrugData.SideEffectsByAtcCode.TryGetValue(m.AtcCode, out var sideEffects)
+                        ? sideEffects
+                        : null
                 }),
+                verifiedInteractions = verifiedDrugData.Interactions,
+                verifiedSource = VerifiedDrugDataDto.SourceName,
                 symptoms = data.Symptoms.Select(s => new
                 {
                     symptomName = s.SymptomName,
