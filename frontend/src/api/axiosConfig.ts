@@ -57,13 +57,18 @@ api.interceptors.request.use(
   },
 );
 
-//RESPONSE INTERCEPTOR: Lehnt das Backend ein mitgeschicktes Token ab, wird abgemeldet.
-//Ein 401 ohne Token (z.B. falsches Passwort beim Login) beendet keine Sitzung.
+//Login-Endpunkt: wird auch von userService verwendet
+export const LOGIN_PATH = "/authenticate/login";
+
+//RESPONSE INTERCEPTOR: Bei 401 wird zentral abgemeldet.
+//Der AuthProvider löscht dann die Sitzung, das AuthGate in _layout.tsx leitet zum Login.
+//Ausnahme ist der Login-Aufruf selbst: Ein 401 dort heißt nur "falsche Zugangsdaten"
+//und wird vom Login-Screen angezeigt.
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const sentToken = Boolean(error.config?.headers?.Authorization);
-    if (error.response?.status === 401 && sentToken && onUnauthorized) {
+    const isLoginRequest = error.config?.url === LOGIN_PATH;
+    if (error.response?.status === 401 && !isLoginRequest && onUnauthorized) {
       await onUnauthorized();
     }
     return Promise.reject(error);

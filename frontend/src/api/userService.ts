@@ -1,6 +1,6 @@
 import { LoginData, LoginResponse, RegisterData } from "@/types/user-type";
 
-import axiosConfig from "./axiosConfig";
+import axiosConfig, { LOGIN_PATH } from "./axiosConfig";
 
 export const userService = {
   register: async (userData: RegisterData): Promise<RegisterData> => {
@@ -13,7 +13,7 @@ export const userService = {
 
   login: async (loginData: LoginData): Promise<LoginResponse> => {
     const response = await axiosConfig.post<LoginResponse>(
-      "/authenticate/login",
+      LOGIN_PATH,
       loginData,
     );
     return response.data;
