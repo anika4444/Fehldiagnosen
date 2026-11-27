@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import React from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { FamilyHistoryCard } from "@/components/familyhistoryentry/family-history-card";
 import { FamilyHistoryForm } from "@/components/familyhistoryentry/family-history-form";
@@ -55,8 +55,8 @@ const FamilyHistory = () => {
     });
   };
 
-  return (
-    <ScrollView style={{ backgroundColor: theme.background }}>
+  const listHeader = (
+    <View>
       <HeaderView
         title="Familienanamnese"
         subtitle="Erbliche Erkrankungen in Ihrer Familie"
@@ -81,24 +81,28 @@ const FamilyHistory = () => {
         <ThemedText type="subtitle" style={styles.sectionTitle}>
           Einträge
         </ThemedText>
-
-        <DataList
-          data={entries}
-          isLoading={isLoading}
-          error={error}
-          themeColor={theme.primary}
-          emptyMessage="Keine Einträge vorhanden."
-          renderItem={(entry) => (
-            <FamilyHistoryCard
-              key={entry.id}
-              entry={entry}
-              onEdit={openForm}
-              onDelete={handleDelete}
-            />
-          )}
-        />
       </View>
-    </ScrollView>
+    </View>
+  );
+
+  return (
+    <DataList
+      data={entries}
+      isLoading={isLoading}
+      error={error}
+      themeColor={theme.primary}
+      emptyMessage="Keine Einträge vorhanden."
+      style={{ backgroundColor: theme.background }}
+      ListHeaderComponent={listHeader}
+      keyboardShouldPersistTaps="handled"
+      renderItem={(entry) => (
+        <FamilyHistoryCard
+          entry={entry}
+          onEdit={openForm}
+          onDelete={handleDelete}
+        />
+      )}
+    />
   );
 };
 
@@ -106,7 +110,8 @@ export default FamilyHistory;
 
 const styles = StyleSheet.create({
   content: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   sectionTitle: {
     marginTop: 16,

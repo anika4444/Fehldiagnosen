@@ -1,7 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { diagnosisService } from "@/api/diagnosisService";
 import { DiagnosisCard } from "@/components/diagnosisentry/diagnosis-card";
@@ -131,8 +131,8 @@ const Diagnosis = () => {
     }
   };
 
-  return (
-    <ScrollView style={{ backgroundColor: theme.background }}>
+  const listHeader = (
+    <View>
       <HeaderView
         title="Diagnosen"
         subtitle="Ihre eingetragenen Diagnosen"
@@ -183,25 +183,29 @@ const Diagnosis = () => {
         <ThemedText type="subtitle" style={styles.sectionTitle}>
           Diagnosen
         </ThemedText>
-
-        <DataList
-          data={entries}
-          isLoading={isLoading}
-          error={error}
-          themeColor={theme.primary}
-          emptyMessage="Keine Diagnosen vorhanden."
-          renderItem={(entry) => (
-            <DiagnosisCard
-              key={entry.id}
-              patientId={patientId}
-              entry={entry}
-              onEdit={openForm}
-              onDelete={handleDelete}
-            />
-          )}
-        />
       </View>
-    </ScrollView>
+    </View>
+  );
+
+  return (
+    <DataList
+      data={entries}
+      isLoading={isLoading}
+      error={error}
+      themeColor={theme.primary}
+      emptyMessage="Keine Diagnosen vorhanden."
+      style={{ backgroundColor: theme.background }}
+      ListHeaderComponent={listHeader}
+      keyboardShouldPersistTaps="handled"
+      renderItem={(entry) => (
+        <DiagnosisCard
+          patientId={patientId}
+          entry={entry}
+          onEdit={openForm}
+          onDelete={handleDelete}
+        />
+      )}
+    />
   );
 };
 
@@ -209,7 +213,8 @@ export default Diagnosis;
 
 const styles = StyleSheet.create({
   content: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   buttonContainer: {
     marginBottom: 8,

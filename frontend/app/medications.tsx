@@ -1,13 +1,6 @@
 import { router } from "expo-router";
 import React from "react";
-import {
-  Alert,
-  FlatList,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Alert, FlatList, Platform, StyleSheet, View } from "react-native";
 
 import { MedicationCard } from "@/components/medication/medication-card";
 import { MedicationForm } from "@/components/medication/medication-form";
@@ -168,37 +161,34 @@ export default function Medications() {
           keyboardShouldPersistTaps="handled"
         />
       ) : (
-        // Wenn das Formular zu ist, ist NUR die Liste da.
-        // Sie bekommt ein eigenes ScrollView verpasst, ODER (besser) wir rendern den Button fix oben.
-        <View style={[styles.content, { flex: 1 }]}>
-          <PrimaryButton
-            title="Eintrag hinzufügen"
-            icon="plus"
-            onPress={() => openForm()}
-          />
+        // Button und Überschrift liegen im Listen-Header und scrollen mit
+        <DataList
+          data={medications}
+          isLoading={isLoading}
+          error={error}
+          themeColor={theme.primary}
+          emptyMessage="Keine Medikamente vorhanden."
+          ListHeaderComponent={
+            <View style={styles.listHeader}>
+              <PrimaryButton
+                title="Eintrag hinzufügen"
+                icon="plus"
+                onPress={() => openForm()}
+              />
 
-          <ThemedText type="subtitle" style={styles.sectionTitle}>
-            Einträge
-          </ThemedText>
-
-          <View style={{ flex: 1 }}>
-            <DataList
-              data={medications}
-              isLoading={isLoading}
-              error={error}
-              themeColor={theme.primary}
-              emptyMessage="Keine Medikamente vorhanden."
-              renderItem={(medication) => (
-                <MedicationCard
-                  key={medication.id}
-                  medication={medication}
-                  onEdit={openForm}
-                  onDelete={handleDelete}
-                />
-              )}
+              <ThemedText type="subtitle" style={styles.sectionTitle}>
+                Einträge
+              </ThemedText>
+            </View>
+          }
+          renderItem={(medication) => (
+            <MedicationCard
+              medication={medication}
+              onEdit={openForm}
+              onDelete={handleDelete}
             />
-          </View>
-        </View>
+          )}
+        />
       )}
     </View>
   );
@@ -206,5 +196,6 @@ export default function Medications() {
 
 const styles = StyleSheet.create({
   content: { padding: 20 },
+  listHeader: { paddingHorizontal: 20, paddingTop: 20 },
   sectionTitle: { marginTop: 16, marginBottom: 12 },
 });
