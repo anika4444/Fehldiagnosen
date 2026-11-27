@@ -1,8 +1,7 @@
-import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { tokenStorage } from "@/auth/token-storage";
 
-// Einzige Stelle, die die Sitzungsdaten im Storage kennt.
-// Web: localStorage, Mobile: SecureStore
+// Einzige Stelle, die die Schlüssel der Sitzungsdaten kennt.
+// Wo gespeichert wird (Web/Mobile), entscheidet token-storage.ts
 const KEYS = {
   token: "userToken",
   expiration: "tokenExpiration",
@@ -17,26 +16,7 @@ export interface AuthSession {
   firstName: string;
 }
 
-const getItem = async (key: string): Promise<string | null> =>
-  Platform.OS === "web"
-    ? localStorage.getItem(key)
-    : await SecureStore.getItemAsync(key);
-
-const setItem = async (key: string, value: string): Promise<void> => {
-  if (Platform.OS === "web") {
-    localStorage.setItem(key, value);
-  } else {
-    await SecureStore.setItemAsync(key, value);
-  }
-};
-
-const removeItem = async (key: string): Promise<void> => {
-  if (Platform.OS === "web") {
-    localStorage.removeItem(key);
-  } else {
-    await SecureStore.deleteItemAsync(key);
-  }
-};
+const { getItem, setItem, removeItem } = tokenStorage;
 
 // Ein fehlendes oder unlesbares Ablaufdatum gilt als abgelaufen
 export const getExpirationTime = (expiration: string | null | undefined): number => {

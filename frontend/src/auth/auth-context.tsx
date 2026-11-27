@@ -11,6 +11,7 @@ import React, {
 import { AppState } from "react-native";
 
 import { setUnauthorizedHandler } from "@/api/axiosConfig";
+import { userService } from "@/api/userService";
 import {
   AuthSession,
   clearSession,
@@ -19,13 +20,14 @@ import {
   readSession,
   writeSession,
 } from "@/auth/auth-storage";
+import { LoginData } from "@/types/user-type";
 
 type AuthStatus = "loading" | "signedIn" | "signedOut";
 
 interface AuthContextValue {
   status: AuthStatus;
   session: AuthSession | null;
-  signIn: (session: AuthSession) => Promise<void>;
+  signIn: (credentials: LoginData) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -53,12 +55,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setStatus("signedOut");
   }, []);
 
+  // Meldet beim Backend an und speichert die Sitzung.
+  // Wirft einen Fehler, wenn die Anmeldung scheitert; der Aufrufer zeigt ihn an.
   const signIn = useCallback(
-    async (newSession: AuthSession) => {
+    async (credentials: LoginData) => {
+      const result = await userService.login(credentials);
+
+      if (!result.isSuccess || !result.data?.token) {
+        throw new Error(result.errorMessage ?? "Prüfen Sie Ihre Zugangsdaten.");
+      }
+
+      const { token, expiration, patientId, firstName } = result.data;
+      const newSession: AuthSession = {
+        token,
+        expiration: String(expiration),
+        patientId: parseInt(String(patientId), 10),
+        firstName: firstName ?? "",
+      };
+
+      if (Number.isNaN(newSession.patientId)) {
+        throw new Error("Die Anmeldung lieferte keine gültige Patient-ID.");
+      }
       if (isSessionExpired(newSession)) {
         await signOut();
         throw new Error("Das erhaltene Token ist bereits abgelaufen.");
       }
+
       await writeSession(newSession);
       setSession(newSession);
       setStatus("signedIn");

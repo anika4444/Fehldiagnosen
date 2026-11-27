@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Link, useRouter } from "expo-router";
+import { Link } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
@@ -10,7 +10,6 @@ import {
   View,
 } from "react-native";
 
-import { userService } from "@/api/userService";
 import { useAuth } from "@/auth/auth-context";
 import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
@@ -18,7 +17,6 @@ import { HeaderView } from "@/components/ui/header-view";
 import { Colors } from "@/constants/theme";
 
 const LoginScreen = () => {
-  const router = useRouter();
   const { signIn } = useAuth();
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
@@ -35,22 +33,13 @@ const LoginScreen = () => {
 
     setLoading(true);
     try {
-      const result = await userService.login({ username, password });
-
-      if (result.isSuccess && result.data && result.data.token) {
-        const { token, expiration, patientId, firstName } = result.data;
-        await signIn({
-          token,
-          expiration: String(expiration),
-          patientId: parseInt(String(patientId), 10),
-          firstName: firstName ?? "",
-        });
-
-        router.replace("/(tabs)");
-      }
+      // Nach erfolgreichem Login leitet das AuthGate in _layout.tsx weiter
+      await signIn({ username, password });
     } catch (error: any) {
       const errorMsg =
-        error.response?.data?.errorMessage || "Prüfen Sie Ihre Zugangsdaten.";
+        error.response?.data?.errorMessage ||
+        (error.response ? undefined : error.message) ||
+        "Prüfen Sie Ihre Zugangsdaten.";
       Alert.alert("Login fehlgeschlagen", errorMsg);
     } finally {
       setLoading(false);
