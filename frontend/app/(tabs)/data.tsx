@@ -1,6 +1,5 @@
 import MaterialCommunityIcons from "@expo/vector-icons/build/MaterialCommunityIcons";
 import { useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import {
   Alert,
   Platform,
@@ -11,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { useAuth } from "@/auth/auth-context";
 import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
@@ -19,6 +19,7 @@ import { MENU_ITEMS } from "@/types/navigation-type";
 
 const Data = () => {
   const router = useRouter();
+  const { signOut } = useAuth();
 
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
@@ -26,13 +27,8 @@ const Data = () => {
   const handleLogout = async () => {
     const performLogout = async () => {
       try {
-        if (Platform.OS === "web") {
-          localStorage.removeItem("userToken");
-          localStorage.removeItem("tokenExpiration");
-        } else {
-          await SecureStore.deleteItemAsync("userToken");
-          await SecureStore.deleteItemAsync("tokenExpiration");
-        }
+        // Entfernt Token, Ablaufdatum, patientId und firstName
+        await signOut();
         // Zurück zum Login und den Verlauf löschen
         router.replace("/(auth)/login");
       } catch (error) {

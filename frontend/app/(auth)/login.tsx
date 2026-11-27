@@ -1,10 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Link, useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import React, { useState } from "react";
 import {
   Alert,
-  Platform,
   StyleSheet,
   TextInput,
   TouchableOpacity,
@@ -13,6 +11,7 @@ import {
 } from "react-native";
 
 import { userService } from "@/api/userService";
+import { useAuth } from "@/auth/auth-context";
 import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
@@ -20,6 +19,7 @@ import { Colors } from "@/constants/theme";
 
 const LoginScreen = () => {
   const router = useRouter();
+  const { signIn } = useAuth();
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
 
@@ -39,17 +39,12 @@ const LoginScreen = () => {
 
       if (result.isSuccess && result.data && result.data.token) {
         const { token, expiration, patientId, firstName } = result.data;
-        if (Platform.OS === "web") {
-          localStorage.setItem("userToken", token);
-          localStorage.setItem("tokenExpiration", expiration);
-          localStorage.setItem("patientId", patientId);
-          localStorage.setItem("firstName", firstName ?? "");
-        } else {
-          await SecureStore.setItemAsync("userToken", String(token));
-          await SecureStore.setItemAsync("tokenExpiration", String(expiration));
-          await SecureStore.setItemAsync("patientId", String(patientId));
-          await SecureStore.setItemAsync("firstName", String(firstName ?? ""));
-        }
+        await signIn({
+          token,
+          expiration: String(expiration),
+          patientId: parseInt(String(patientId), 10),
+          firstName: firstName ?? "",
+        });
 
         router.replace("/(tabs)");
       }

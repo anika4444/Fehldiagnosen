@@ -1,6 +1,7 @@
 import axios from "axios";
-import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+
+import { readValidToken } from "@/auth/auth-storage";
 
 //Die API-URL kommt aus der Datei frontend/.env.local
 //Die Datei gibt es nicht im Repo, jeder legt sie selber an und trägt seine IP ein:
@@ -26,19 +27,20 @@ const api = axios.create({
   },
 });
 
+type UnauthorizedHandler = () => void | Promise<void>;
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+// Der AuthProvider meldet sich hier an, damit eine 401-Antwort die Sitzung beendet
+export const setUnauthorizedHandler = (handler: UnauthorizedHandler | null) => {
+  onUnauthorized = handler;
+};
+
 //REQUEST INTERCEPTOR: Wird vor JEDEM API-Aufruf ausgeführt
 api.interceptors.request.use(
   async (config) => {
-    let token: string | null = null;
-
     try {
-      if (Platform.OS === "web") {
-        // Token aus dem LocalStorage für Web
-        token = localStorage.getItem("userToken");
-      } else {
-        // Token aus dem SecureStore für Mobile (iOS/Android)
-        token = await SecureStore.getItemAsync("userToken");
-      }
+      // Abgelaufene Tokens werden nicht mehr mitgeschickt
+      const token = await readValidToken();
 
       if (token) {
         // Token in den Authorization Header einfügen
@@ -51,6 +53,19 @@ api.interceptors.request.use(
     return config;
   },
   (error) => {
+    return Promise.reject(error);
+  },
+);
+
+//RESPONSE INTERCEPTOR: Lehnt das Backend ein mitgeschicktes Token ab, wird abgemeldet.
+//Ein 401 ohne Token (z.B. falsches Passwort beim Login) beendet keine Sitzung.
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const sentToken = Boolean(error.config?.headers?.Authorization);
+    if (error.response?.status === 401 && sentToken && onUnauthorized) {
+      await onUnauthorized();
+    }
     return Promise.reject(error);
   },
 );
