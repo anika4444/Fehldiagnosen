@@ -20,32 +20,32 @@ namespace Backend.Application.Services.DrugInteractionService
             _cache = cache;
         }
 
-        public async Task<ServiceResult<List<string>>> CheckInteractionsAsync(string newAtcCode, List<string> existingAtcCodes)
+        public async Task<ServiceResult<List<InteractionWarningDto>>> CheckInteractionsAsync(string newAtcCode, List<string> existingAtcCodes)
         {
             try
             {
-                var warnings = new List<string>();
+                var warnings = new List<InteractionWarningDto>();
 
                 if (string.IsNullOrWhiteSpace(newAtcCode))
                 {
-                    return ServiceResult<List<string>>.Invalid("Es wurde kein richtiger ATC Code gefunden.");
+                    return ServiceResult<List<InteractionWarningDto>>.Invalid("Es wurde kein richtiger ATC Code gefunden.");
                 }
 
                 if (existingAtcCodes == null || !existingAtcCodes.Any())
                 {
-                    return ServiceResult<List<string>>.Invalid("Es gibt keine existierende Medikamente.");
+                    return ServiceResult<List<InteractionWarningDto>>.Invalid("Es gibt keine existierende Medikamente.");
                 }
 
                 var newDrugBankId = await _interactionRepository.GetDrugBankIdByAtcCodeAsync(newAtcCode);
                 if (string.IsNullOrEmpty(newDrugBankId))
                 {
-                    return ServiceResult<List<string>>.NotFound("Das neue Medikament konnte nicht gefunden werden.");
+                    return ServiceResult<List<InteractionWarningDto>>.NotFound("Das neue Medikament konnte nicht gefunden werden.");
                 }
 
                 var existingDrugBankIds = await _interactionRepository.GetDrugBankIdsByAtcCodesAsync(existingAtcCodes);
                 if (!existingDrugBankIds.Any())
                 {
-                    return ServiceResult<List<string>>.NotFound("Es konnten keine existierende Medikamente gefunden werden.");
+                    return ServiceResult<List<InteractionWarningDto>>.NotFound("Es konnten keine existierende Medikamente gefunden werden.");
                 }
 
                 var interactions = await _interactionRepository.GetInteractionsAsync(newDrugBankId, existingDrugBankIds);
@@ -57,14 +57,18 @@ namespace Backend.Application.Services.DrugInteractionService
                 foreach (var interaction in uniqueInteractions)
                 {
                     var finalDescription = await TranslateSafeAsync(interaction.Description);
-                    warnings.Add($"[WARNUNG] Wechselwirkung mit {interaction.TargetName}: {finalDescription}");
+                    warnings.Add(new InteractionWarningDto
+                    {
+                        InteractingDrug = interaction.TargetName,
+                        Description = finalDescription
+                    });
                 }
 
-                return ServiceResult<List<string>>.Success(warnings);
+                return ServiceResult<List<InteractionWarningDto>>.Success(warnings);
             }
             catch (Exception ex)
             {
-                return ServiceResult<List<string>>.InternalServerError($"Fehler bei der Wechselwirkungsprüfung: {ex.Message}");
+                return ServiceResult<List<InteractionWarningDto>>.InternalServerError($"Fehler bei der Wechselwirkungsprüfung: {ex.Message}");
             }
         }
 

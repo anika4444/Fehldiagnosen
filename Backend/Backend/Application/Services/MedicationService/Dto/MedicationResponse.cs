@@ -1,4 +1,5 @@
-﻿using Backend.Domain.Enums;
+﻿using Backend.Application.Services.DrugInteractionService.Dto;
+using Backend.Domain.Enums;
 using System.ComponentModel.DataAnnotations;
 
 namespace Backend.Application.Services.MedicationService.Dto
@@ -32,7 +33,7 @@ namespace Backend.Application.Services.MedicationService.Dto
         public string? Substance { get; set; }
 
         public bool? PrescriptionRequired { get; set; }
-        public List<string> InteractionWarnings { get; set; } = new List<string>();
+        public List<InteractionWarningDto> InteractionWarnings { get; set; } = new List<InteractionWarningDto>();
 
         // Nur beim Anlegen gesetzt
         public InteractionCheckStatus? InteractionCheckStatus { get; set; }

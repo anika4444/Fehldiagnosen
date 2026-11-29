@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import React from "react";
-import { Alert, FlatList, Platform, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
 
 import { MedicationCard } from "@/components/medication/medication-card";
 import { MedicationForm } from "@/components/medication/medication-form";
@@ -16,14 +16,19 @@ import { usePatient } from "@/hooks/use-patient";
 import {
   CreateMedicationRequest,
   InteractionCheckStatus,
+  InteractionWarning,
   MedicationResponse,
 } from "@/types/medication-type";
 import {
   confirmDeleteDialog,
+  showAcknowledgeAlert,
   showErrorAlert,
   showSuccessAlert,
 } from "@/utils/alerts";
 import { getErrorMessage } from "@/utils/errors";
+
+const formatWarning = (warning: InteractionWarning) =>
+  `Wechselwirkung mit ${warning.interactingDrug}: ${warning.description}`;
 
 // Meldung nach dem Anlegen: gefundene Wechselwirkungen und/oder der Hinweis,
 // dass die Prüfung nicht (vollständig) laufen konnte. null = nichts zu melden.
@@ -49,7 +54,7 @@ const getInteractionAlert = (
   if (warnings.length > 0) {
     return {
       title: "⚠️ Achtung: Wechselwirkung erkannt!",
-      message: `Das Medikament wurde gespeichert, aber es gibt potenzielle Wechselwirkungen mit Ihrer bestehenden Medikation:\n\n${warnings.join("\n\n")}${partialHint}`,
+      message: `Das Medikament wurde gespeichert, aber es gibt potenzielle Wechselwirkungen mit Ihrer bestehenden Medikation:\n\n${warnings.map(formatWarning).join("\n\n")}${partialHint}`,
     };
   }
 
@@ -88,29 +93,13 @@ export default function Medications() {
         : getInteractionAlert(savedMedication);
 
       if (interactionAlert) {
-        const { title: alertTitle, message: alertMessage } = interactionAlert;
-
-        if (Platform.OS === "web") {
-          alert(`${alertTitle}\n\n${alertMessage}`);
-          closeForm(); // Erst danach schließen
-        } else {
-          // Auf iOS/Android: Zeige den Alert DIREKT. Das Formular schließt sich,
-          // sobald der Patient auf den Button drückt. Das verhindert das "Verschlucken" auf iOS.
-          Alert.alert(
-            alertTitle,
-            alertMessage,
-            [
-              {
-                text: "Verstanden",
-                style: "default",
-                onPress: () => {
-                  closeForm(); // Schließt das Formular erst, wenn "Verstanden" geklickt wurde
-                },
-              },
-            ],
-            { cancelable: false },
-          );
-        }
+        // Formular erst schließen, wenn der Hinweis bestätigt wurde
+        // (sonst wird der Alert auf iOS beim Schließen "verschluckt")
+        await showAcknowledgeAlert(
+          interactionAlert.title,
+          interactionAlert.message,
+        );
+        closeForm();
       } else {
         // Vollständig geprüft ohne Befund, nichts zu vergleichen oder Editier-Vorgang
         closeForm();

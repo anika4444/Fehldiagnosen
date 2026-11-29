@@ -3,6 +3,7 @@ using Backend.Application.Common.Results;
 using Backend.Application.Mapper;
 using Backend.Application.Repositories;
 using Backend.Application.Services.DrugInteractionService;
+using Backend.Application.Services.DrugInteractionService.Dto;
 using Backend.Application.Services.MedicationService.Dto;
 using Backend.Domain.Entities;
 
@@ -138,7 +139,7 @@ namespace Backend.Application.Services.MedicationService
                 return;
             }
 
-            responseDto.InteractionWarnings = interactionResult.Data ?? new List<string>();
+            responseDto.InteractionWarnings = interactionResult.Data ?? new List<InteractionWarningDto>();
 
             if (uncheckedNames.Any())
             {

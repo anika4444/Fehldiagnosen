@@ -6,6 +6,13 @@ export enum InteractionCheckStatus {
   NothingToCompare = 3,
 }
 
+// Entspricht InteractionWarningDto im Backend
+export interface InteractionWarning {
+  // Bestehendes Medikament, mit dem die Wechselwirkung besteht
+  interactingDrug: string;
+  description: string;
+}
+
 export interface MedicationResponse {
   id: number;
   name: string;
@@ -18,7 +25,7 @@ export interface MedicationResponse {
   indication?: string;
   notes?: string;
   atcCode?: string;
-  interactionWarnings?: string[];
+  interactionWarnings?: InteractionWarning[];
   // Nur in der Antwort auf das Anlegen gesetzt
   interactionCheckStatus?: InteractionCheckStatus | null;
   interactionCheckMessage?: string | null;
