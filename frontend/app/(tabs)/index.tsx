@@ -77,7 +77,7 @@ const Dashboard = () => {
   // Datum stabil halten, damit useSymptoms nicht in einer Endlosschleife lädt
   const today = useMemo(() => new Date(), []);
 
-  const { symptoms } = useSymptoms(patientId, today);
+  const { entries: symptoms } = useSymptoms(patientId, today);
   const { medications } = useMedications(patientId);
   const { entries: diagnoses } = useDiagnosis(patientId);
 

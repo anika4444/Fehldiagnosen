@@ -36,8 +36,13 @@ const Symptom = () => {
 
   const { patientId } = usePatient();
 
-  const { symptoms, isLoading, error, saveSymptom, deleteSymptom } =
-    useSymptoms(patientId, date);
+  const {
+    entries: symptoms,
+    isLoading,
+    error,
+    saveEntry: saveSymptom,
+    deleteEntry: deleteSymptom,
+  } = useSymptoms(patientId, date);
 
   const { isFormVisible, editingItem, openForm, closeForm } =
     useFormState<PatientSymptomResponse>();
