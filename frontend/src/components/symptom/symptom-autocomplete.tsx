@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -15,6 +14,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme.web";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 
 interface Props {
   value: string;
@@ -27,36 +27,26 @@ export function SymptomAutocomplete({ value, onChangeText, errorText }: Props) {
   const theme = Colors[colorScheme];
   const hasError = !!errorText;
 
-  const [suggestions, setSuggestions] = useState<SymptomDefinitionResult[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [showSuggestions, setShowSuggestions] = useState(false);
+  const {
+    results: suggestions,
+    isLoading,
+    error: searchError,
+    search,
+    clear,
+  } = useDebouncedSearch(symptomDefinitionService.search, {
+    errorMessage:
+      "Vorschläge konnten nicht geladen werden. Sie können den Namen trotzdem eingeben.",
+  });
+  const showSuggestions = suggestions.length > 0;
 
-  const handleChangeText = async (text: string) => {
+  const handleChangeText = (text: string) => {
     onChangeText(text);
-
-    if (text.length < 2) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-
-    setIsLoading(true);
-    try {
-      const results = await symptomDefinitionService.search(text);
-      setSuggestions(results || []);
-      setShowSuggestions(results && results.length > 0);
-    } catch {
-      setSuggestions([]);
-      setShowSuggestions(false);
-    } finally {
-      setIsLoading(false);
-    }
+    search(text);
   };
 
   const handleSelect = (symptom: SymptomDefinitionResult) => {
     onChangeText(symptom.name);
-    setSuggestions([]);
-    setShowSuggestions(false);
+    clear();
   };
 
   return (
@@ -95,6 +85,11 @@ export function SymptomAutocomplete({ value, onChangeText, errorText }: Props) {
       {errorText && (
         <ThemedText style={[styles.error, { color: theme.closeIconColor }]}>
           {errorText}
+        </ThemedText>
+      )}
+      {searchError && (
+        <ThemedText style={[styles.error, { color: theme.closeIconColor }]}>
+          {searchError}
         </ThemedText>
       )}
 
