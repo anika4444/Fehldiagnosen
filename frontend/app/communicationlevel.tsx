@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, useColorScheme, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { CommunicationLevelModal } from "@/components/communicationlevel/CommunicationLevelModal";
 import { ThemedText } from "@/components/themed-text";
@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useCommunicationLevel } from "@/hooks/use-communication";
 import { usePatient } from "@/hooks/use-patient";
 import { showSuccessAlert } from "@/utils/alerts";
