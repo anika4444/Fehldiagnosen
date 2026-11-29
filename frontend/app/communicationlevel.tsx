@@ -12,7 +12,9 @@ import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useCommunicationLevel } from "@/hooks/use-communication";
 import { usePatient } from "@/hooks/use-patient";
-import { showSuccessAlert } from "@/utils/alerts";
+import { SelectedCommunicationAnswer } from "@/types/communication-type";
+import { showErrorAlert, showSuccessAlert } from "@/utils/alerts";
+import { getErrorMessage } from "@/utils/errors";
 
 const CommunicationLevel = () => {
   const { patientId } = usePatient();
@@ -23,13 +25,20 @@ const CommunicationLevel = () => {
   const { questions, currentLevel, saveLevel } =
     useCommunicationLevel(patientId);
 
-  const handleSave = async (ids: number[]) => {
+  const handleSave = async (answers: SelectedCommunicationAnswer[]) => {
     try {
-      await saveLevel(ids);
+      await saveLevel(answers);
       setModalVisible(false);
       showSuccessAlert("Kommunikationslevel erfolgreich gespeichert.");
     } catch (e) {
       console.error(e);
+      // z.B. "Bitte beantworten Sie alle Fragen." vom Backend
+      showErrorAlert(
+        getErrorMessage(
+          e,
+          "Das Kommunikationslevel konnte nicht gespeichert werden.",
+        ),
+      );
     }
   };
 

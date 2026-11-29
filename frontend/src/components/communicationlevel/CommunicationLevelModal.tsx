@@ -12,6 +12,7 @@ import { ThemedText } from "@/components/themed-text";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
+import { SelectedCommunicationAnswer } from "@/types/communication-type";
 
 interface Answer {
   id: number;
@@ -27,7 +28,7 @@ interface Question {
 interface Props {
   isVisible: boolean;
   onClose: () => void;
-  onSave: (selectedAnswerIds: number[]) => void;
+  onSave: (answers: SelectedCommunicationAnswer[]) => void;
   questions: Question[];
 }
 
@@ -46,9 +47,17 @@ export const CommunicationLevelModal = ({
     setSelections((prev) => ({ ...prev, [questionId]: answerId }));
   };
 
+  // Speichern erst, wenn jede Frage beantwortet ist (das Backend prüft das ebenfalls)
+  const answeredCount = questions.filter(
+    (q) => selections[q.id] !== undefined,
+  ).length;
+  const isComplete = questions.length > 0 && answeredCount === questions.length;
+
   const handleSave = () => {
-    const selectedIds = Object.values(selections);
-    onSave(selectedIds);
+    if (!isComplete) return;
+    onSave(
+      questions.map((q) => ({ questionId: q.id, answerId: selections[q.id] })),
+    );
   };
 
   return (
@@ -140,10 +149,18 @@ export const CommunicationLevelModal = ({
 
             {/* Save Button */}
             <View style={styles.saveButtonWrapper}>
+              {!isComplete && (
+                <ThemedText
+                  style={[styles.progressText, { color: theme.text }]}
+                >
+                  {answeredCount} von {questions.length} Fragen beantwortet
+                </ThemedText>
+              )}
               <PrimaryButton
                 title="Antworten speichern"
                 icon="content-save"
                 onPress={handleSave}
+                disabled={!isComplete}
               />
             </View>
           </ScrollView>
@@ -244,5 +261,11 @@ const styles = StyleSheet.create({
   },
   saveButtonWrapper: {
     marginTop: 8,
+  },
+  progressText: {
+    fontSize: 14,
+    opacity: 0.7,
+    textAlign: "center",
+    marginBottom: 12,
   },
 });
