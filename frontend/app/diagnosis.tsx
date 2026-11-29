@@ -1,9 +1,7 @@
-import * as DocumentPicker from "expo-document-picker";
 import { router } from "expo-router";
-import React, { useState } from "react";
+import React from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import { diagnosisService } from "@/api/diagnosisService";
 import { DiagnosisCard } from "@/components/diagnosisentry/diagnosis-card";
 import { DiagnosisForm } from "@/components/diagnosisentry/diagnosis-form";
 import { ThemedText } from "@/components/themed-text";
@@ -14,6 +12,7 @@ import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme.web";
 import { useDiagnosis } from "@/hooks/use-diagnosis";
 import { useFormState } from "@/hooks/use-form-state";
+import { useMedicalLetterUpload } from "@/hooks/use-medical-letter-upload";
 import { usePatient } from "@/hooks/use-patient";
 import {
   CreateDiagnosisEntryRequest,
@@ -24,13 +23,6 @@ import {
   showErrorAlert,
   showSuccessAlert,
 } from "@/utils/alerts";
-import {
-  convertToJpeg,
-  isHeic,
-  type PickedFile,
-} from "@/utils/image-conversion";
-
-const MAX_SCAN_FILE_BYTES = 10 * 1024 * 1024;
 
 const Diagnosis = () => {
   const colorScheme = useColorScheme() ?? "light";
@@ -43,7 +35,10 @@ const Diagnosis = () => {
   const { isFormVisible, editingItem, openForm, closeForm } =
     useFormState<DiagnosisEntryResponse>();
 
-  const [isScanning, setIsScanning] = useState(false);
+  const { isScanning, uploadMedicalLetter } = useMedicalLetterUpload(
+    patientId,
+    fetchEntries,
+  );
 
   const handleSave = async (payload: CreateDiagnosisEntryRequest) => {
     try {
@@ -69,65 +64,18 @@ const Diagnosis = () => {
 
   const handleFileUploadAndScan = async () => {
     try {
-      const docResult = await DocumentPicker.getDocumentAsync({
-        // Backend akzeptiert PDF, PNG, JPEG bis 10 MB; HEIC wird vorher in JPEG umgewandelt
-        type: [
-          "application/pdf",
-          "image/png",
-          "image/jpeg",
-          "image/heic",
-          "image/heif",
-        ],
-        copyToCacheDirectory: true,
-      });
-
-      if (docResult.canceled || !docResult.assets?.[0]) return;
-
-      const picked = docResult.assets[0];
-
-      if (picked.size != null && picked.size > MAX_SCAN_FILE_BYTES) {
-        showErrorAlert("Die Datei ist zu groß (maximal 10 MB).");
-        return;
+      const uploaded = await uploadMedicalLetter();
+      if (uploaded) {
+        showSuccessAlert(
+          "Arztbrief erfolgreich analysiert und als Diagnose hinzugefügt! Das Datum müsste nochmals angepasst werden, da es aktuell auf das heutige Datum gesetzt wird.",
+        );
       }
-
-      setIsScanning(true);
-
-      let file: PickedFile = {
-        uri: picked.uri,
-        name: picked.name,
-        type: picked.mimeType ?? "image/jpeg",
-      };
-
-      if (isHeic(picked)) {
-        try {
-          file = await convertToJpeg(picked);
-        } catch (conversionError) {
-          console.error(conversionError);
-          showErrorAlert(
-            "Das HEIC-Foto konnte nicht umgewandelt werden. Bitte als JPEG oder PDF hochladen.",
-          );
-          return;
-        }
-      }
-
-      await diagnosisService.scanAndCreateDocument(patientId!, file);
-
-      await fetchEntries();
-
-      showSuccessAlert(
-        "Arztbrief erfolgreich analysiert und als Diagnose hinzugefügt! Das Datum müsste nochmals angepasst werden, da es aktuell auf das heutige Datum gesetzt wird.",
-      );
-    } catch (err: any) {
-      console.error(err);
-      // Das Backend liefert bei 400/404/413/415/422/500 einen lesbaren Grund als Text
-      const serverMessage = err?.response?.data;
+    } catch (err) {
       showErrorAlert(
-        typeof serverMessage === "string" && serverMessage.trim()
-          ? serverMessage
+        err instanceof Error && err.message
+          ? err.message
           : "Der Arztbrief konnte nicht verarbeitet werden.",
       );
-    } finally {
-      setIsScanning(false);
     }
   };
 
