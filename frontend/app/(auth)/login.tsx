@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { isAxiosError } from "axios";
 import { Link } from "expo-router";
 import React, { useState } from "react";
 import {
@@ -15,6 +16,7 @@ import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
+import { getErrorMessage } from "@/utils/errors";
 
 const LoginScreen = () => {
   const { signIn } = useAuth();
@@ -35,11 +37,15 @@ const LoginScreen = () => {
     try {
       // Nach erfolgreichem Login leitet das AuthGate in _layout.tsx weiter
       await signIn({ username, password });
-    } catch (error: any) {
-      const errorMsg =
-        error.response?.data?.errorMessage ||
-        (error.response ? undefined : error.message) ||
-        "Prüfen Sie Ihre Zugangsdaten.";
+    } catch (error) {
+      const fallback = "Prüfen Sie Ihre Zugangsdaten.";
+      // Backend-Fehler (z.B. falsches Passwort, Konto gesperrt) kommen als Text;
+      // andere Fehler stammen aus signIn (z.B. abgelaufenes Token)
+      const errorMsg = isAxiosError(error)
+        ? getErrorMessage(error, fallback)
+        : error instanceof Error && error.message
+          ? error.message
+          : fallback;
       Alert.alert("Login fehlgeschlagen", errorMsg);
     } finally {
       setLoading(false);

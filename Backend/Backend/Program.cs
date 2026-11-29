@@ -25,6 +25,7 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using Backend.Application.Services.DrugInteractionService;
 using Backend.Application.Services.CheckupService;
+using Backend.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -60,6 +61,7 @@ builder.Services.AddOptions<AiServiceOptions>()
 
 builder.Services.AddScoped<IPatientSymptomRepository, MySqlSymptomRepository>();
 builder.Services.AddScoped<IPatientRepository, MySqlPatientRepository>();
+builder.Services.AddScoped<ITransactionRunner, MySqlTransactionRunner>();
 builder.Services.AddScoped<ISymptomDefinitionRepository, MySqlSymptomDefinitionRepository>();
 builder.Services.AddScoped<IMedicationRepository, MySqlMedicationRepository>();
 builder.Services.AddScoped<IMedicalHistoryEntryRepository, MySqlMedicalHistoryEntryRepository>();
@@ -103,14 +105,23 @@ builder.Services.AddDbContext<MySqlDbContext>(options => options.UseMySQL(connec
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
-    options.Password.RequireDigit = false;
-    options.Password.RequireLowercase = false;
+    // Passwort-Regeln (gelten beim Anlegen/Ändern, nicht rückwirkend für bestehende Passwörter)
+    options.Password.RequiredLength = 10;
+    options.Password.RequireDigit = true;
+    options.Password.RequireLowercase = true;
+    options.Password.RequireUppercase = true;
     options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequiredLength = 6;
+    options.Password.RequiredUniqueChars = 4;
+
+    // Sperre nach wiederholten Fehlversuchen beim Login (greift über CheckPasswordSignInAsync)
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    options.Lockout.AllowedForNewUsers = true;
+
     options.SignIn.RequireConfirmedAccount = false;
 
 }).AddEntityFrameworkStores<MySqlDbContext>()
+  .AddErrorDescriber<GermanIdentityErrorDescriber>()
   .AddDefaultTokenProviders();
 
 builder.Services.AddAuthentication(options =>

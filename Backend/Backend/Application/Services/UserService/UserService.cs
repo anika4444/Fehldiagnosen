@@ -12,21 +12,51 @@ namespace Backend.Application.Services.UserService
 {
     public class UserService : IUserService
     {
+        private const string InvalidCredentialsMessage = "Benutzername oder Passwort ist falsch.";
+        private const string RegistrationFailedMessage = "Die Registrierung ist fehlgeschlagen. Bitte versuchen Sie es erneut.";
+
         private readonly UserManager<ApplicationUser> _userManager;
+        private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly IConfiguration _configuration;
         private readonly IPatientRepository _patientRepository;
+        private readonly ITransactionRunner _transactionRunner;
 
-        public UserService(UserManager<ApplicationUser> userManager, IConfiguration configuration, IPatientRepository patientRepository)
+        public UserService(
+            UserManager<ApplicationUser> userManager,
+            SignInManager<ApplicationUser> signInManager,
+            IConfiguration configuration,
+            IPatientRepository patientRepository,
+            ITransactionRunner transactionRunner)
         {
             _userManager = userManager;
+            _signInManager = signInManager;
             _configuration = configuration;
             _patientRepository = patientRepository;
+            _transactionRunner = transactionRunner;
         }
 
         public async Task<ServiceResult<Object>> Login(LoginDto loginDto)
         {
             var user = await _userManager.FindByNameAsync(loginDto.Username);
-            if (user != null && await _userManager.CheckPasswordAsync(user, loginDto.Password))
+            if (user == null)
+            {
+                return ServiceResult<Object>.Unauthorized(InvalidCredentialsMessage);
+            }
+
+            // Zählt Fehlversuche und sperrt das Konto nach MaxFailedAccessAttempts (siehe Program.cs).
+            // Ein erfolgreicher Login setzt den Zähler zurück. Es wird kein Cookie gesetzt.
+            var signInResult = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true);
+
+            if (signInResult.IsLockedOut)
+            {
+                var lockoutEnd = await _userManager.GetLockoutEndDateAsync(user);
+                var minutes = lockoutEnd.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling((lockoutEnd.Value - DateTimeOffset.UtcNow).TotalMinutes))
+                    : 15;
+                return ServiceResult<Object>.Unauthorized($"Zu viele fehlgeschlagene Anmeldeversuche. Das Konto ist für {minutes} Minuten gesperrt.");
+            }
+
+            if (signInResult.Succeeded)
             {
                 var userRoles = await _userManager.GetRolesAsync(user);
                 var authClaims = new List<Claim>
@@ -61,7 +91,7 @@ namespace Backend.Application.Services.UserService
                     firstName = patient?.FirstName
                 });
             }
-            return ServiceResult<Object>.Unauthorized("Invalid username or password.");
+            return ServiceResult<Object>.Unauthorized(InvalidCredentialsMessage);
         }
 
         public async Task<ServiceResult> Register(RegisterDto registerDto)
@@ -70,23 +100,41 @@ namespace Backend.Application.Services.UserService
 
             if (userExists != null)
             {
-                return ServiceResult.Conflict("User already exists.");
+                return ServiceResult.Conflict("Dieser Benutzername ist bereits vergeben.");
             }
 
-            ApplicationUser user = new ApplicationUser()
+            try
+            {
+                // User, Rolle und Patient gemeinsam: Schlägt ein Schritt fehl, wird nichts gespeichert
+                return await _transactionRunner.RunAsync(() => CreatePatientUserAsync(registerDto));
+            }
+            catch (Exception)
+            {
+                return ServiceResult.InternalServerError(RegistrationFailedMessage);
+            }
+        }
+
+        private async Task<ServiceResult> CreatePatientUserAsync(RegisterDto registerDto)
+        {
+            var user = new ApplicationUser()
             {
                 Email = registerDto.Email,
                 SecurityStamp = Guid.NewGuid().ToString(),
                 UserName = registerDto.UserName
             };
 
-            IdentityResult result = await _userManager.CreateAsync(user, registerDto.Password);
-            if (!result.Succeeded)
+            var createResult = await _userManager.CreateAsync(user, registerDto.Password);
+            if (!createResult.Succeeded)
             {
-                return ServiceResult.Invalid("User creation failed! Please check user details and try again.");
+                // Texte kommen aus GermanIdentityErrorDescriber (z.B. Passwort-Regeln)
+                return ServiceResult.Invalid(string.Join(" ", createResult.Errors.Select(e => e.Description)));
             }
 
-            await _userManager.AddToRoleAsync(user, "Patient");
+            var roleResult = await _userManager.AddToRoleAsync(user, "Patient");
+            if (!roleResult.Succeeded)
+            {
+                return ServiceResult.InternalServerError(RegistrationFailedMessage);
+            }
 
             var newPatient = new Patient
             {

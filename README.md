@@ -53,7 +53,7 @@ dotnet run
 # 7. Nun müssen zwei Wissensdatenbanken geladen werden (Medikamente und Wechselwirkungen). Führe dazu einmalig in adam\Backend\Backend folgenden Befehl aus. Das Backend importiert beide Dateien und beendet sich danach wieder:
 dotnet run -- --import-data
 
-# 8. Arzt-Konto zum Testen: Über die Registrierung entstehen nur noch Patienten. In Development legt das Backend beim Start automatisch einen Arzt an (Benutzername: arzt, Passwort: arzt123, siehe SeedDoctor in appsettings.Development.json)
+# 8. Arzt-Konto zum Testen: Über die Registrierung entstehen nur noch Patienten. In Development legt das Backend beim Start automatisch einen Arzt an (Benutzername: arzt, Passwort: Arzt2026Test, siehe SeedDoctor in appsettings.Development.json)
 ```
 
 ### 3. Frontend starten (Expo)
@@ -92,8 +92,10 @@ node aiServices.js
 ### ⚠️ Änderungen durch das Refactoring (Review 1)
 
 - **Wissensdatenbanken:** Die Endpunkte `rebuild` und `rebuild-interactions` gibt es nicht mehr. Der Import läuft einmalig über `dotnet run -- --import-data` in `Backend/Backend` (siehe Schritt 7).
-- **Rollen:** Über die Registrierung entstehen nur noch Patienten. Ein Arzt-Konto wird in Development automatisch angelegt (`arzt` / `arzt123`, siehe Schritt 8).
+- **Rollen:** Über die Registrierung entstehen nur noch Patienten. Ein Arzt-Konto wird in Development automatisch angelegt (`arzt` / `Arzt2026Test`, siehe Schritt 8). Wurde das Konto in einer bestehenden Datenbank schon früher angelegt, gilt dort weiterhin das alte Passwort `arzt123`.
 - **Login:** Das Token läuft nach 60 Minuten ab (`JwtSettings:ExpiresInMinutes` in `appsettings.json`). Danach ist ein neuer Login nötig.
+- **Passwort-Regeln:** Neue Passwörter brauchen mindestens 10 Zeichen, einen Groß- und einen Kleinbuchstaben, eine Ziffer und mindestens 4 verschiedene Zeichen. Bestehende Konten mit kürzeren Passwörtern können sich weiterhin anmelden.
+- **Login-Sperre:** Nach 5 falschen Passwörtern ist ein Konto für 15 Minuten gesperrt. Ein erfolgreicher Login setzt den Zähler zurück. Zum Entsperren während der Entwicklung kann in der Tabelle `AspNetUsers` die Spalte `LockoutEnd` auf `NULL` und `AccessFailedCount` auf `0` gesetzt werden.
 - **Login-Pflicht:** Alle Endpunkte außer Login und Registrierung verlangen ein Token. OpenAPI und Scalar bleiben in Development ohne Login erreichbar.
 - **AI-Service:** Der Dienst lauscht standardmäßig nur auf `127.0.0.1` (änderbar über `HOST` in `AI/.env`). Das Backend ruft ihn deshalb über `http://127.0.0.1:3000` statt `localhost` auf.
 - **Docker:** Läuft der AI-Service in einem Container (z. B. nach dem Zusammenführen mit `main`), muss in der `docker-compose.yml` beim AI-Service `HOST=0.0.0.0` gesetzt werden, sonst ist er von außerhalb des Containers nicht erreichbar:
@@ -124,7 +126,7 @@ Möchtest du die App direkt auf dem PC im Browser öffnen?
 {
   "userName": "max",
   "email": "max.mustermann@fhv.at",
-  "password": "12345678",
+  "password": "Mustermann2026",
   "firstName": "Max",
   "lastName": "Mustermann",
   "dateOfBirth": "2001-01-01",

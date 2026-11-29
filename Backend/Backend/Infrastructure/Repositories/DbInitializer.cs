@@ -69,6 +69,11 @@ namespace Backend.Infrastructure.Repositories
             {
                 await userManager.AddToRoleAsync(doctor, "Arzt");
             }
+            else
+            {
+                // z.B. wenn SeedDoctor:Password nicht den Passwort-Regeln aus Program.cs entspricht
+                Console.WriteLine($"Arzt-Konto '{userName}' konnte nicht angelegt werden: {string.Join(" ", result.Errors.Select(e => e.Description))}");
+            }
         }
 
         private static List<CommunicationLevel> GetInitialCommunicationLevels()

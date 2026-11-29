@@ -20,6 +20,7 @@ import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme";
 import { RegisterData } from "@/types/user-type";
 import { toLocalDateString } from "@/utils/date";
+import { getErrorMessage } from "@/utils/errors";
 
 const RegisterScreen = () => {
   const router = useRouter();
@@ -65,9 +66,9 @@ const RegisterScreen = () => {
           },
         ]);
       }
-    } catch (error: any) {
-      const errorMsg =
-        error.response?.data?.errorMessage || "Registrierung fehlgeschlagen.";
+    } catch (error) {
+      // Backend liefert z.B. die verletzten Passwort-Regeln als Text
+      const errorMsg = getErrorMessage(error, "Registrierung fehlgeschlagen.");
       Alert.alert("Fehler", errorMsg);
     } finally {
       setLoading(false);
@@ -198,7 +199,7 @@ const RegisterScreen = () => {
             "lock-outline",
             "password",
             true,
-            "********",
+            "Min. 10 Zeichen, Aa, Ziffer",
           )}
 
           <TouchableOpacity
