@@ -28,14 +28,24 @@ using Backend.Application.Services.CheckupService;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// CORS betrifft nur das Web-Frontend im Browser; die App auf iOS/Android sendet keinen Origin.
+// Erlaubte Origins kommen aus "Cors:AllowedOrigins". Ohne Eintrag ist kein fremder Origin erlaubt.
+// Keine Credentials nötig: Das Token geht als Authorization-Header mit, nicht als Cookie.
+const string FrontendCorsPolicy = "Frontend";
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+
+if (allowedOrigins.Any(origin => origin.Trim() == "*"))
+{
+    throw new InvalidOperationException("Cors:AllowedOrigins darf kein \"*\" enthalten. Bitte die Origins einzeln angeben.");
+}
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy(FrontendCorsPolicy, policy =>
     {
-        policy.SetIsOriginAllowed(origin => true)
-        .AllowAnyMethod()
-        .AllowAnyHeader()
-        .AllowCredentials();
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyMethod()
+            .AllowAnyHeader();
     });
 });
 
@@ -187,7 +197,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseCors("AllowAll");
+app.UseCors(FrontendCorsPolicy);
 
 app.UseAuthentication();
 app.UseAuthorization();

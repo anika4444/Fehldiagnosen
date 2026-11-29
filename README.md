@@ -105,6 +105,8 @@ node aiServices.js
 ```
 
 - **Uploads:** Der Medikamenten-Scan nimmt nur noch PNG oder JPEG bis 10 MB an.
+- **CORS:** Das Backend erlaubt Browser-Zugriffe nur noch von den Origins unter `Cors:AllowedOrigins`. In `appsettings.Development.json` sind das `http://localhost:8081` und `http://127.0.0.1:8081` (Expo Web). Läuft Expo Web auf einem anderen Port oder einer anderen Adresse, muss der Origin dort ergänzt werden. Ein `*` wird abgelehnt. Die App auf dem Handy ist davon nicht betroffen, weil sie keinen Origin mitschickt.
+- **Nur HTTP:** Frontend und Backend sprechen im lokalen Setup unverschlüsselt über `http://` (Port 5238). Login-Daten, Token und Gesundheitsdaten gehen dabei im Klartext durchs Netz. Das ist nur für die Entwicklung im eigenen, vertrauenswürdigen WLAN gedacht und darf nicht mit echten Patientendaten oder in öffentlichen Netzen verwendet werden. Für einen echten Betrieb muss das Backend über HTTPS erreichbar sein (z. B. hinter einem Reverse Proxy mit gültigem Zertifikat) und `EXPO_PUBLIC_API_URL` auf eine `https://`-Adresse zeigen. Das lokale Entwicklungszertifikat von ASP.NET (`https`-Profil, Port 7292) wird von Expo Go auf dem Handy nicht akzeptiert und ist deshalb hier kein Ersatz.
 
 ### 🚀 Verwendung der App
 
