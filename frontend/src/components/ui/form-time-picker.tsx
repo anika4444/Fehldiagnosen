@@ -6,11 +6,11 @@ import {
   Platform,
   StyleSheet,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedText } from "../themed-text";
 

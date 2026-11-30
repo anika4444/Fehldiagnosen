@@ -1,15 +1,11 @@
 import { useState } from "react";
 
-import axiosConfig from "@/api/axiosConfig";
-import {
-  DiagnosisEntryRequest,
-  DiagnosisEntryResponse,
-} from "@/types/diagnosis-type";
+import { aiService } from "@/api/aiService";
+import { DiagnosisEntryResponse } from "@/types/diagnosis-type";
 
 export const useExplainMedicalHistory = (
   patientId: number | null,
   entry: DiagnosisEntryResponse,
-  onSave: (payload: DiagnosisEntryRequest, id?: number) => Promise<void>,
 ) => {
   const [isExplaining, setIsExplaining] = useState(false);
   const [aiExplanation, setAiExplanation] = useState<string | null>(
@@ -24,37 +20,15 @@ export const useExplainMedicalHistory = (
 
     setIsExplaining(true);
     try {
-      const response = await axiosConfig.get<any>(
-        `ai/${patientId}/explain-diagnosis/${entry.id}`,
+      const { text, disclaimer } = await aiService.explainDiagnosisById(
+        patientId,
+        entry.id,
       );
 
-      const explanationText =
-        response.data.data?.text || response.data.text || response.data;
-
-      const disclaimer =
-        response.data.data?.disclaimer || response.data.disclaimer || null;
-
-      const payload: DiagnosisEntryRequest = {
-        title: entry.title,
-        description: entry.description,
-        icdCode: entry.icdCode,
-        severity: entry.severity,
-        sideLocalization: entry.sideLocalization,
-        status: entry.status,
-        medicationText: entry.medicationText,
-        symptoms: entry.symptoms,
-        findings: entry.findings,
-        therapeuticMeasures: entry.therapeuticMeasures,
-        note: entry.note,
-        diagnosisDate: entry.diagnosisDate,
-        aiExplanation: explanationText,
-      };
-
-      await onSave(payload, entry.id);
-      setAiExplanation(explanationText);
+      setAiExplanation(text);
       setAiDisclaimer(disclaimer);
     } catch (error) {
-      console.error("Fehler beim Laden oder Speichern der Erklärung:", error);
+      console.error("Fehler beim Laden der Erklärung:", error);
     } finally {
       setIsExplaining(false);
     }

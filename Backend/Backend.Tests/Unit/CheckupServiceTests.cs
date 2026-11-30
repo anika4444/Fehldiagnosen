@@ -1,13 +1,17 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Backend.Application.Common.Results;
 using Backend.Application.Repositories;
+using Backend.Application.Services.AIService;
 using Backend.Application.Services.CheckupService;
 using Backend.Application.Services.CheckupService.Dto;
+using Backend.Application.Services.DrugInteractionService;
+using Backend.Application.Services.DrugInteractionService.Dto;
 using Backend.Domain.Entities;
 using Backend.Domain.Enums;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace Backend.Tests.Unit;
@@ -26,6 +30,7 @@ public class CheckupServiceTests
     private readonly Mock<IMedicationRepository> _medicationRepository = new();
     private readonly Mock<IPatientSymptomRepository> _symptomRepository = new();
     private readonly Mock<ICommunicationLevelRepository> _communicationLevelRepository = new();
+    private readonly Mock<IDrugInteractionService> _drugInteractionService = new();
     private readonly FakeHttpHandler _aiHandler = new();
     private readonly CheckupService _service;
 
@@ -38,19 +43,18 @@ public class CheckupServiceTests
                 new CommunicationLevel { Id = 1, Name = "L1", KiPrompt = "einfach" },
                 new CommunicationLevel { Id = 2, Name = "L2", KiPrompt = "mittel" }
             ]);
-        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([]);
-        _medicationRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([]);
-        _symptomRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([]);
+        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
+        _medicationRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
+        _symptomRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
+        _drugInteractionService.Setup(s => s.GetVerifiedDrugDataAsync(It.IsAny<IEnumerable<string?>>()))
+            .ReturnsAsync(new VerifiedDrugDataDto());
 
+        // Echter AiClient, nur die HTTP-Antwort ist simuliert: So wird auch der Payload geprüft
         var httpClientFactory = new Mock<IHttpClientFactory>();
         httpClientFactory.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(_aiHandler));
+        var aiClient = new AiClient(httpClientFactory.Object, NullLogger<AiClient>.Instance);
 
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["AiServiceOptions:CheckupSummaryEndpoint"] = AiEndpoint
-            })
-            .Build();
+        var options = Options.Create(new AiServiceOptions { CheckupSummaryEndpoint = AiEndpoint });
 
         _service = new CheckupService(
             _patientRepository.Object,
@@ -58,22 +62,22 @@ public class CheckupServiceTests
             _medicationRepository.Object,
             _symptomRepository.Object,
             _communicationLevelRepository.Object,
-            httpClientFactory.Object,
-            configuration,
-            NullLogger<CheckupService>.Instance);
+            _drugInteractionService.Object,
+            aiClient,
+            options);
     }
 
     private Task<ServiceResult<CheckupSummaryResponse>> Generate(string? userId = OwnerUserId) =>
         _service.GenerateCheckupSummary(PatientId, userId, new CheckupSummaryRequest { From = From, To = To });
 
-    private static Medication Medication(int id, DateTime? start, int durationInDays) => new()
+    private static Diagnosis Diagnosis(int id, string title, DateTime date, ConditionStatus status = ConditionStatus.Active,
+        string? icdCode = null, string? note = null)
     {
-        Id = id,
-        PatientId = PatientId,
-        Name = $"Medikament {id}",
-        IntakeStartDate = start,
-        DurationInDays = durationInDays
-    };
+        var diagnosis = Backend.Domain.Entities.Diagnosis.Create(PatientId, title, status, EntryBy.Patient,
+            icdCode: icdCode, note: note, diagnosisDate: date);
+        diagnosis.Id = id;
+        return diagnosis;
+    }
 
     #region Zugriff
 
@@ -104,24 +108,30 @@ public class CheckupServiceTests
 
     #endregion
 
-    #region Zeitraum-Filter
+    #region Zeitraum und Daten
+
+    // Gefiltert wird in der Datenbank, der Service muss den Zeitraum nur weitergeben
+    [Fact]
+    public async Task PassesRequestedRange_ToAllRepositories()
+    {
+        await Generate();
+
+        _diagnosisRepository.Verify(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To), Times.Once);
+        _medicationRepository.Verify(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To), Times.Once);
+        _symptomRepository.Verify(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To), Times.Once);
+    }
 
     [Fact]
-    public async Task Diagnoses_OnlyInsideRange_IncludingBoundaries()
+    public async Task Diagnoses_AreMappedToResponse()
     {
-        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([
-            new Diagnosis { Id = 1, Title = "davor", DiagnosisDate = From.AddDays(-1) },
-            new Diagnosis { Id = 2, Title = "Start", DiagnosisDate = From },
-            new Diagnosis { Id = 3, Title = "mitten", DiagnosisDate = new DateTime(2026, 2, 15), ConditionStatus = ConditionStatus.Chronical, IcdCode = "E11", Note = "Notiz" },
-            new Diagnosis { Id = 4, Title = "Ende", DiagnosisDate = To },
-            new Diagnosis { Id = 5, Title = "danach", DiagnosisDate = To.AddDays(1) }
+        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To)).ReturnsAsync([
+            Diagnosis(3, "mitten", new DateTime(2026, 2, 15), ConditionStatus.Chronical, icdCode: "E11", note: "Notiz")
         ]);
 
         var result = await Generate();
 
-        Assert.Equal([2, 3, 4], result.Data!.Diagnoses.Select(d => d.Id));
-
-        var mapped = result.Data.Diagnoses.Single(d => d.Id == 3);
+        var mapped = Assert.Single(result.Data!.Diagnoses);
+        Assert.Equal(3, mapped.Id);
         Assert.Equal("mitten", mapped.Diagnosis);
         Assert.Equal("E11", mapped.ICD10Code);
         Assert.Equal(2026, mapped.Year);
@@ -130,36 +140,23 @@ public class CheckupServiceTests
     }
 
     [Fact]
-    public async Task Symptoms_OnlyInsideRange()
+    public async Task Medications_AndSymptoms_AreMappedToResponse()
     {
-        _symptomRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([
-            new PatientSymptom { Id = 1, OccurrenceTime = From.AddTicks(-1) },
-            new PatientSymptom { Id = 2, OccurrenceTime = From.AddHours(5) },
-            new PatientSymptom { Id = 3, OccurrenceTime = To.AddTicks(1) }
+        _medicationRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To)).ReturnsAsync([
+            new Medication { Id = 4, PatientId = PatientId, Name = "Metformin", AtcCode = "A10BA02", IntakeStartDate = From, DurationInDays = 7 }
+        ]);
+        _symptomRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To)).ReturnsAsync([
+            new PatientSymptom { Id = 2, SymptomName = "Kopfschmerzen", OccurrenceTime = From.AddHours(5), Intensity = 6 }
         ]);
 
         var result = await Generate();
 
-        Assert.Equal([2], result.Data!.Symptoms.Select(s => s.Id));
-    }
-
-    [Fact]
-    public async Task Medications_OverlappingRange_AreIncluded()
-    {
-        _medicationRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([
-            Medication(1, start: null, durationInDays: 10),                     // ohne Startdatum
-            Medication(2, start: From.AddDays(-30), durationInDays: 10),        // vor dem Zeitraum beendet
-            Medication(3, start: From.AddDays(-30), durationInDays: 60),        // läuft in den Zeitraum hinein
-            Medication(4, start: new DateTime(2026, 2, 1), durationInDays: 7),  // komplett im Zeitraum
-            Medication(5, start: From.AddDays(-100), durationInDays: 0),        // Dauer 0 => EndDate == Start, vorher beendet
-            Medication(6, start: To.AddDays(1), durationInDays: 30),            // beginnt erst nach dem Zeitraum
-            Medication(7, start: To, durationInDays: 30),                       // beginnt am letzten Tag
-            Medication(8, start: From.AddDays(-10), durationInDays: 10)         // endet genau am ersten Tag
-        ]);
-
-        var result = await Generate();
-
-        Assert.Equal([3, 4, 7, 8], result.Data!.Medications.Select(m => m.Id));
+        var medication = Assert.Single(result.Data!.Medications);
+        Assert.Equal("A10BA02", medication.AtcCode);
+        Assert.Equal(From.AddDays(7), medication.EndDate);
+        var symptom = Assert.Single(result.Data.Symptoms);
+        Assert.Equal("Kopfschmerzen", symptom.SymptomName);
+        Assert.Equal(6, symptom.Intensity);
     }
 
     #endregion
@@ -174,15 +171,15 @@ public class CheckupServiceTests
         var result = await Generate();
 
         Assert.Equal("Alles im grünen Bereich", result.Data!.AiSummary);
+        Assert.Null(result.Data.AiSummaryError);
         Assert.Equal(AiEndpoint, _aiHandler.LastRequestUri?.ToString());
     }
 
     [Fact]
-    public async Task AiPayload_ContainsCommunicationLevelOfPatient_AndFilteredData()
+    public async Task AiPayload_ContainsCommunicationLevelOfPatient_AndData()
     {
-        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAsync(PatientId)).ReturnsAsync([
-            new Diagnosis { Id = 1, Title = "im Zeitraum", DiagnosisDate = new DateTime(2026, 2, 1) },
-            new Diagnosis { Id = 2, Title = "ausserhalb", DiagnosisDate = new DateTime(2025, 2, 1) }
+        _diagnosisRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To)).ReturnsAsync([
+            Diagnosis(1, "im Zeitraum", new DateTime(2026, 2, 1))
         ]);
 
         await Generate();
@@ -206,36 +203,65 @@ public class CheckupServiceTests
         Assert.Equal("L1", payload.RootElement.GetProperty("langLevel").GetString());
     }
 
+    // Die KI darf Nebenwirkungen und Wechselwirkungen nur aus geprüften DrugBank-Daten nennen
     [Fact]
-    public async Task AiServiceError_ReturnsFallbackText()
+    public async Task AiPayload_ContainsVerifiedDrugData_WithSource()
+    {
+        _medicationRepository.Setup(r => r.FindAllByPatientIdAndDateRangeAsync(PatientId, From, To)).ReturnsAsync([
+            new Medication { Id = 1, PatientId = PatientId, Name = "Aspirin", AtcCode = "N02BA01" },
+            new Medication { Id = 2, PatientId = PatientId, Name = "Ohne ATC" }
+        ]);
+        _drugInteractionService.Setup(s => s.GetVerifiedDrugDataAsync(It.IsAny<IEnumerable<string?>>()))
+            .ReturnsAsync(new VerifiedDrugDataDto
+            {
+                SideEffectsByAtcCode = new(StringComparer.OrdinalIgnoreCase) { ["N02BA01"] = "Magenblutungen" },
+                Interactions = ["Wechselwirkung mit Warfarin: erhöhtes Blutungsrisiko"]
+            });
+
+        await Generate();
+
+        using var payload = JsonDocument.Parse(_aiHandler.LastRequestBody!);
+        var medications = payload.RootElement.GetProperty("medications").EnumerateArray().ToList();
+        Assert.Equal("Magenblutungen", medications[0].GetProperty("verifiedSideEffects").GetString());
+        Assert.Equal(JsonValueKind.Null, medications[1].GetProperty("verifiedSideEffects").ValueKind);
+        Assert.Equal("Wechselwirkung mit Warfarin: erhöhtes Blutungsrisiko",
+            Assert.Single(payload.RootElement.GetProperty("verifiedInteractions").EnumerateArray()).GetString());
+        Assert.Equal(VerifiedDrugDataDto.SourceName, payload.RootElement.GetProperty("verifiedSource").GetString());
+    }
+
+    [Fact]
+    public async Task AiServiceError_ReturnsDataWithError()
     {
         _aiHandler.StatusCode = HttpStatusCode.InternalServerError;
 
         var result = await Generate();
 
         Assert.True(result.IsSuccess);
-        Assert.Equal("AI-Summary aktuell nicht verfügbar.", result.Data!.AiSummary);
+        Assert.Null(result.Data!.AiSummary);
+        Assert.Equal("KI-Zusammenfassung aktuell nicht verfügbar.", result.Data.AiSummaryError);
     }
 
     [Fact]
-    public async Task AiResponseWithoutSummary_ReturnsFallbackText()
+    public async Task AiResponseWithoutSummary_ReturnsDataWithError()
     {
         _aiHandler.ResponseBody = """{ "other": "x" }""";
 
         var result = await Generate();
 
-        Assert.Equal("AI-Summary konnte nicht erstellt werden.", result.Data!.AiSummary);
+        Assert.Null(result.Data!.AiSummary);
+        Assert.Equal("KI-Zusammenfassung konnte nicht erstellt werden.", result.Data.AiSummaryError);
     }
 
     [Fact]
-    public async Task AiServiceUnreachable_ReturnsFallbackText()
+    public async Task AiServiceUnreachable_ReturnsDataWithError()
     {
         _aiHandler.ExceptionToThrow = new HttpRequestException("Connection refused");
 
         var result = await Generate();
 
         Assert.True(result.IsSuccess);
-        Assert.Equal("AI-Summary aktuell nicht erreichbar.", result.Data!.AiSummary);
+        Assert.Null(result.Data!.AiSummary);
+        Assert.Equal("KI-Service aktuell nicht erreichbar. Bitte später erneut versuchen.", result.Data.AiSummaryError);
     }
 
     #endregion
@@ -256,7 +282,10 @@ public class CheckupServiceTests
             if (ExceptionToThrow is not null)
                 throw ExceptionToThrow;
 
-            return new HttpResponseMessage(StatusCode) { Content = new StringContent(ResponseBody) };
+            return new HttpResponseMessage(StatusCode)
+            {
+                Content = new StringContent(ResponseBody, Encoding.UTF8, "application/json")
+            };
         }
     }
 }

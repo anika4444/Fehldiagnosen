@@ -4,6 +4,7 @@ import { communicationService } from "@/api/communicationService";
 import {
   CommunicationLevelResponse,
   CommunicationQuestionResponse,
+  SelectedCommunicationAnswer,
 } from "@/types/communication-type";
 
 export const useCommunicationLevel = (patientId: number | null) => {
@@ -42,11 +43,11 @@ export const useCommunicationLevel = (patientId: number | null) => {
     fetchData();
   }, [fetchData]);
 
-  const saveLevel = async (ids: number[]) => {
+  const saveLevel = async (answers: SelectedCommunicationAnswer[]) => {
     if (!patientId) throw new Error("Sitzung abgelaufen.");
 
     const createdLevel = await communicationService.create(patientId, {
-      selectedAnswerIds: ids,
+      answers,
     });
 
     if (createdLevel) {

@@ -1,9 +1,6 @@
-import axiosConfig from "./axiosConfig";
+import { ExplainDiagnosisResponse } from "@/types/ai-type";
 
-interface ExplainDiagnosisApiResponse {
-  text: string;
-  disclaimer?: string;
-}
+import axiosConfig from "./axiosConfig";
 
 interface InterpretMedicationImageApiResponse {
   extracted: {
@@ -12,45 +9,13 @@ interface InterpretMedicationImageApiResponse {
   };
 }
 
-interface InterpretMedicalLetterApiResponse {
-  extracted: {
-    title: string;
-    description: string;
-    icdCode: string;
-    severity: string;
-    sideLocalization: string;
-    status: string;
-    medicationText: string;
-    symptoms: string;
-    findings: string;
-    therapeuticMeasures: string;
-    note?: string;
-    diagnosisDate: string;
-  };
-  saved?: any;
-}
-
 export const aiService = {
   explainDiagnosisById: async (
     patientId: number,
     diagnosisId: number,
-  ): Promise<ExplainDiagnosisApiResponse> => {
-    const response = await axiosConfig.get<ExplainDiagnosisApiResponse>(
+  ): Promise<ExplainDiagnosisResponse> => {
+    const response = await axiosConfig.get<ExplainDiagnosisResponse>(
       `/ai/${patientId}/explain-diagnosis/${diagnosisId}`,
-    );
-
-    return response.data;
-  },
-  interpretMedicalLetter: async (
-    patientId: number | null,
-    letterText: string,
-  ): Promise<InterpretMedicalLetterApiResponse> => {
-    const body: any = { letterText };
-    if (patientId != null) body.patientId = patientId;
-
-    const response = await axiosConfig.post<InterpretMedicalLetterApiResponse>(
-      `/ai/interpret-medical-letter`,
-      body,
     );
 
     return response.data;

@@ -56,6 +56,18 @@ namespace Backend.Infrastructure.Repositories
 
             modelBuilder.Entity<MedicalHistoryEntry>().ToTable("MedicalHistoryEntries");
 
+            // Patient gehört zu genau einem Identity-User. Wird der User gelöscht, auch der Patient
+            // (und über die bestehenden Cascades seine Einträge).
+            modelBuilder.Entity<Patient>()
+                .HasOne(p => p.ApplicationUser)
+                .WithOne()
+                .HasForeignKey<Patient>(p => p.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<Patient>()
+                .HasIndex(p => p.UserId)
+                .IsUnique();
+
             // Indizes
             modelBuilder.Entity<AtcDrugMapping>().HasIndex(m => m.AtcCode);
             modelBuilder.Entity<DrugInteraction>().HasIndex(i => i.SourceDrugBankId);

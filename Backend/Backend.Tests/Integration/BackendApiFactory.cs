@@ -47,6 +47,9 @@ public sealed class BackendApiFactory : WebApplicationFactory<Program>, IAsyncLi
         builder.UseSetting("ConnectionStrings:mySqlDb", _connectionString);
         // appsettings.json enthält kein Secret mehr, daher hier ein festes Test-Secret
         builder.UseSetting("JwtSettings:Secret", "integration-test-secret-0123456789abcdef");
+        // Die Tests gehen von einem fehlenden AI-Service aus. Port 1 ist nie belegt, so stört
+        // ein lokal laufender AI-Service (z. B. aus docker:up) das Ergebnis nicht
+        builder.UseSetting("AiServiceOptions:HealthEndpoint", "http://127.0.0.1:1/ai/health");
         // Spezifische Filter, da "Default: Information" aus appsettings.json sonst Vorrang hat
         builder.ConfigureLogging(logging => logging
             .AddFilter("Microsoft", LogLevel.Warning)

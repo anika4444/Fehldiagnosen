@@ -53,6 +53,9 @@ services:
       - path: config/${ENV_NAME:-dev}.env
       - path: config/${ENV_NAME:-dev}.local.env
         required: false
+    environment:
+      # Der AI-Service lauscht sonst nur auf 127.0.0.1 und wäre außerhalb des Containers nicht erreichbar
+      HOST: 0.0.0.0
     ports:
       - "3000:3000"
 

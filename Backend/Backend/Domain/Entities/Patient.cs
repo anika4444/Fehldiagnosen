@@ -1,5 +1,6 @@
 ﻿using Backend.Domain.Enums;
 using Backend.Domain.Interfaces;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Backend.Domain.Entities
@@ -8,14 +9,21 @@ namespace Backend.Domain.Entities
     {
         public int Id { get; set; }
 
+        // Fremdschlüssel auf AspNetUsers.Id (varchar(255)); eindeutig, da ein User genau einen Patienten hat
+        [Required, MaxLength(255)]
         public string UserId { get; set; } = string.Empty;
 
-        public ApplicationUser ApplicationUser;
+        // War bisher ein Feld statt einer Property und wurde von EF deshalb ignoriert
+        public ApplicationUser? ApplicationUser { get; set; }
 
+        // Gleiche Länge wie AspNetUsers.UserName
+        [Required, MaxLength(256)]
         public string UserName { get; set; } = string.Empty;
 
+        [Required, MaxLength(100)]
         public string FirstName { get; set; } = string.Empty;
 
+        [Required, MaxLength(100)]
         public string LastName { get; set; } = string.Empty;
 
         public DateTime DateOfBirth { get; set; }

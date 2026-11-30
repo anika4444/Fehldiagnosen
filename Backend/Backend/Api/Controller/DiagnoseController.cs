@@ -1,21 +1,10 @@
-﻿using Backend.Application.Common.Results;
-using Backend.Application.Services.AIService;
-using Backend.Application.Services.AnonymizerService;
+﻿using Backend.Application.Services.AIService;
 using Backend.Application.Services.DiagnosisService;
 using Backend.Application.Services.DiagnosisService.Dto;
+using Backend.Application.Services.TextExtractionService;
 using Backend.Infrastructure.Observability;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Org.BouncyCastle.Asn1.Ocsp;
-using PDFtoImage;
-using Prometheus;
-using SkiaSharp;
-using System.Runtime.InteropServices.WindowsRuntime;
-using System.Text.Json;
-using Windows.Graphics.Imaging;
-using Windows.Media.Ocr;
-using Windows.Storage.Streams;
-using Windows.System;
 
 namespace Backend.Api.Controller;
 
@@ -24,18 +13,19 @@ namespace Backend.Api.Controller;
 [Route("api/diagnoses")]
 public class DiagnosisController : BaseApiController
 {
+    private const long MaxScanFileBytes = 10 * 1024 * 1024;
+    // Puffer für Multipart-Header und Formularfelder neben der Datei
+    private const long MaxScanRequestBytes = MaxScanFileBytes + 1024 * 1024;
+
     private readonly IDiagnosisService _diagnosisService;
-    private readonly IAnonymizerService _anonymizerService;
-    private readonly IAIService _aiService;
+    private readonly IMedicalLetterInterpretationService _medicalLetterInterpretationService;
     private readonly ILogger<DiagnosisController> _logger;
 
-
-    public DiagnosisController(IDiagnosisService diagnosisService, IAnonymizerService anonymizer, IAIService aiService, ILogger<DiagnosisController> logger)
+    public DiagnosisController(IDiagnosisService diagnosisService, IMedicalLetterInterpretationService medicalLetterInterpretationService, ILogger<DiagnosisController> logger)
     {
         _logger = logger;
         _diagnosisService = diagnosisService;
-        _anonymizerService = anonymizer;
-        _aiService = aiService;
+        _medicalLetterInterpretationService = medicalLetterInterpretationService;
     }
 
     [HttpGet("{id}")]
@@ -46,10 +36,7 @@ public class DiagnosisController : BaseApiController
         var userId = IsArzt() ? null : GetCurrentUserId();
         var result = await _diagnosisService.GetByIdAsync(id, userId);
 
-        if (result.IsSuccess)
-            return Ok(result.Data);
-
-        return HandleServiceError(result.ErrorType, result.ErrorMessage);
+        return ToActionResult(result);
     }
 
     [HttpDelete("{id}")]
@@ -60,15 +47,18 @@ public class DiagnosisController : BaseApiController
         var userId = IsArzt() ? null : GetCurrentUserId();
         var result = await _diagnosisService.DeleteAsync(id, userId);
 
-        if (result.IsSuccess)
-            return NoContent();
-
-        return HandleServiceError(result.ErrorType, result.ErrorMessage);
+        return ToActionResult(result);
     }
 
     [HttpPost("{patientId}/scan")]
+    [RequestSizeLimit(MaxScanRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxScanRequestBytes)]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(StatusCodes.Status415UnsupportedMediaType)]
     public async Task<IActionResult> Scan(int patientId, [FromForm] IFormFile file)
     {
         if (file == null || file.Length == 0)
@@ -76,86 +66,34 @@ public class DiagnosisController : BaseApiController
             return BadRequest("Keine Datei hochgeladen.");
         }
 
+        if (file.Length > MaxScanFileBytes)
+        {
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, "Die Datei ist zu groß (maximal 10 MB).");
+        }
+
+        using var memoryStream = new MemoryStream();
+        await file.CopyToAsync(memoryStream);
+        var content = memoryStream.ToArray();
+
+        var format = DocumentFormatDetector.Detect(content);
+        if (format == null)
+        {
+            return StatusCode(StatusCodes.Status415UnsupportedMediaType, "Nur PDF, PNG oder JPEG werden unterstützt.");
+        }
+
         var userId = IsArzt() ? null : GetCurrentUserId();
+        var result = await _medicalLetterInterpretationService.ScanMedicalLetter(patientId, userId, GetEntryBy(), content, format.Value);
 
-        try
+        AppMetrics.MedicalLetterScans.WithLabels(result.IsSuccess ? "success" : result.ErrorType.ToString()).Inc();
+        if (result.IsSuccess)
         {
-            InMemoryRandomAccessStream randomAccessStream = new InMemoryRandomAccessStream();
-            byte[] imageBytes;
-            string extension = Path.GetExtension(file.FileName).ToLower();
-            // Misst PDF-Umwandlung und Texterkennung zusammen
-            var ocrTimer = AppMetrics.OcrDuration.WithLabels(extension == ".pdf" ? "pdf" : "image").NewTimer();
-
-            if (extension == ".pdf")
-            {
-                using var pdfStream = file.OpenReadStream();
-                using var memStream = new MemoryStream();
-                await pdfStream.CopyToAsync(memStream);
-
-                string pdfAsBase64 = Convert.ToBase64String(memStream.ToArray());
-
-                var options = new RenderOptions { Dpi = 300 };
-                using SKBitmap bitmap = Conversion.ToImage(pdfAsBase64, options: options);
-
-                using var imageStream = new MemoryStream();
-                bitmap.Encode(imageStream, SKEncodedImageFormat.Png, 100);
-
-                await randomAccessStream.WriteAsync(imageStream.ToArray().AsBuffer());
-            }
-            else
-            {
-                using var stream = file.OpenReadStream();
-                using var memStream = new MemoryStream();
-                await stream.CopyToAsync(memStream);
-
-                await randomAccessStream.WriteAsync(memStream.ToArray().AsBuffer());
-            }
-
-            randomAccessStream.Seek(0);
-
-            var decoder = await BitmapDecoder.CreateAsync(randomAccessStream);
-            var softwareBitmap = await decoder.GetSoftwareBitmapAsync();
-
-            var engine = OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("de-DE"));
-            if (engine == null)
-            {
-                AppMetrics.MedicalLetterScans.WithLabels("error").Inc();
-                _logger.LogError("Arztbrief-Scan nicht möglich: Deutsches OCR-Sprachpaket (de-DE) nicht installiert");
-                return StatusCode(500, "Deutsches OCR-Sprachpaket nicht installiert.");
-            }
-
-            var ocrResult = await engine.RecognizeAsync(softwareBitmap);
-            var extractedText = ocrResult.Text;
-            ocrTimer.ObserveDuration();
-
-            if (string.IsNullOrWhiteSpace(extractedText))
-            {
-                AppMetrics.MedicalLetterScans.WithLabels("no_text").Inc();
-                _logger.LogWarning("Arztbrief-Scan für Patient {PatientId}: Kein Text erkannt ({Extension}, {SizeKb} KB)",
-                    patientId, extension, file.Length / 1024);
-                return BadRequest("Es konnte kein Text extrahiert werden.");
-            }
-
-            _logger.LogInformation("Arztbrief-Scan für Patient {PatientId}: {CharCount} Zeichen erkannt ({Extension})",
-                patientId, extractedText.Length, extension);
-
-            string pythonJsonResult = await _anonymizerService.AnonymizeTextAsync(extractedText);
-
-            var pythonData = JsonSerializer.Deserialize<Dictionary<string, object>>(pythonJsonResult);
-
-            var result = await _aiService.InterpretMedicalLetter(patientId, userId, pythonData?["anonymized_text"]?.ToString() ?? "");
-
-            AppMetrics.MedicalLetterScans.WithLabels(result.IsSuccess ? "success" : "ai_error").Inc();
-            if (result.IsSuccess)
-                return Ok(result.Data);
-
-            return HandleServiceError(result.ErrorType, result.ErrorMessage);
+            _logger.LogInformation("Arztbrief-Scan für Patient {PatientId} erfolgreich ({Format})", patientId, format.Value);
         }
-        catch (Exception ex)
+        else
         {
-            AppMetrics.MedicalLetterScans.WithLabels("error").Inc();
-            _logger.LogError(ex, "Arztbrief-Scan für Patient {PatientId} fehlgeschlagen", patientId);
-            return StatusCode(500, $"Fehler bei der Verarbeitung: {ex.Message}");
+            _logger.LogWarning("Arztbrief-Scan für Patient {PatientId} fehlgeschlagen: {ErrorType}", patientId, result.ErrorType);
         }
+
+        return ToActionResult(result);
     }
 }

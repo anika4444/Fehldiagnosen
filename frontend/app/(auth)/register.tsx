@@ -9,16 +9,18 @@ import {
   StyleSheet,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 
-import { register } from "@/api/userService";
+import { userService } from "@/api/userService";
+import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
-import { ThemedText } from "@/components/themed-text";
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { RegisterData } from "@/types/user-type";
+import { toLocalDateString } from "@/utils/date";
+import { getErrorMessage } from "@/utils/errors";
 
 const RegisterScreen = () => {
   const router = useRouter();
@@ -35,7 +37,6 @@ const RegisterScreen = () => {
     firstName: "",
     lastName: "",
     dateOfBirth: "", // Wird als YYYY-MM-DD gespeichert
-    role: "Patient",
   });
 
   const handleRegister = async () => {
@@ -56,7 +57,7 @@ const RegisterScreen = () => {
 
     setLoading(true);
     try {
-      const result = await register(formData);
+      const result = await userService.register(formData);
       if (result) {
         Alert.alert("Erfolg", "Konto erfolgreich erstellt!", [
           {
@@ -65,9 +66,9 @@ const RegisterScreen = () => {
           },
         ]);
       }
-    } catch (error: any) {
-      const errorMsg =
-        error.response?.data?.errorMessage || "Registrierung fehlgeschlagen.";
+    } catch (error) {
+      // Backend liefert z.B. die verletzten Passwort-Regeln als Text
+      const errorMsg = getErrorMessage(error, "Registrierung fehlgeschlagen.");
       Alert.alert("Fehler", errorMsg);
     } finally {
       setLoading(false);
@@ -77,8 +78,10 @@ const RegisterScreen = () => {
   const onDateChange = (event: any, selectedDate?: Date) => {
     setShowDatePicker(false);
     if (selectedDate) {
-      const formattedDate = selectedDate.toISOString().split("T")[0]; // YYYY-MM-DD
-      setFormData({ ...formData, dateOfBirth: formattedDate });
+      setFormData({
+        ...formData,
+        dateOfBirth: toLocalDateString(selectedDate),
+      });
     }
   };
 
@@ -196,7 +199,7 @@ const RegisterScreen = () => {
             "lock-outline",
             "password",
             true,
-            "********",
+            "Min. 10 Zeichen, Aa, Ziffer",
           )}
 
           <TouchableOpacity

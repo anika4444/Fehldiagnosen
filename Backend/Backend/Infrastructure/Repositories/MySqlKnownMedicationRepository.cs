@@ -108,10 +108,6 @@ namespace Backend.Infrastructure.Repositories
                 .ToList();
 
             _logger.LogDebug("Nach Scoring: {Count} Treffer", scored.Count);
-            foreach (var entry in scored.Take(3))
-            {
-                _logger.LogDebug("Kandidat: {Name} | Score={Score}", entry.Medication.Name, entry.Score);
-            }
 
             if (!scored.Any())
             {
@@ -144,7 +140,7 @@ namespace Backend.Infrastructure.Repositories
 
                 if (exactMatch != null)
                 {
-                    _logger.LogDebug("Tiebreaker Treffer (Dosage+Form): {Name}", exactMatch.Medication.Name);
+                    _logger.LogDebug("Tiebreaker-Treffer über Dosage und Form");
                     return new[] { exactMatch.Medication };
                 }
 
@@ -179,7 +175,7 @@ namespace Backend.Infrastructure.Repositories
 
                         if (productMatch.ProductWordMatches > secondBestMatches)
                         {
-                            _logger.LogDebug("Tiebreaker Treffer (ProductName): {Name}", productMatch.Medication.Name);
+                            _logger.LogDebug("Tiebreaker-Treffer über ProductName");
                             return new[] { productMatch.Medication };
                         }
                     }
@@ -192,15 +188,15 @@ namespace Backend.Infrastructure.Repositories
 
                 if (dosageMatch != null)
                 {
-                    _logger.LogDebug("Tiebreaker Treffer (nur Dosage): {Name}", dosageMatch.Medication.Name);
+                    _logger.LogDebug("Tiebreaker-Treffer nur über Dosage");
                     return new[] { dosageMatch.Medication };
                 }
 
-                _logger.LogDebug("Tiebreaker erfolglos → kein sicherer Treffer");
+                _logger.LogDebug("Tiebreaker erfolglos, kein sicherer Treffer");
                 return Enumerable.Empty<KnownMedication>();
             }
 
-            _logger.LogDebug("Bester Treffer: {Name} | Score={Score}", best.Medication.Name, best.Score);
+            _logger.LogDebug("Eindeutiger Treffer mit Score {Score}", best.Score);
             return new[] { best.Medication };
         }
 

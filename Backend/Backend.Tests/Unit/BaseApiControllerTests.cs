@@ -32,8 +32,7 @@ public class BaseApiControllerTests
     [InlineData(ServiceErrorType.Unauthorized, StatusCodes.Status401Unauthorized)]
     [InlineData(ServiceErrorType.Conflict, StatusCodes.Status409Conflict)]
     [InlineData(ServiceErrorType.ValidationError, StatusCodes.Status400BadRequest)]
-    // Aktuelles Verhalten: interne Fehler werden als 400 ausgeliefert
-    [InlineData(ServiceErrorType.InternalServerError, StatusCodes.Status400BadRequest)]
+    [InlineData(ServiceErrorType.InternalServerError, StatusCodes.Status500InternalServerError)]
     public void HandleServiceError_MapsErrorTypeToStatusCodeAndMessage(ServiceErrorType type, int expectedStatus)
     {
         var controller = CreateController();

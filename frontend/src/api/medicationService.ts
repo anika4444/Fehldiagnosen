@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { ImagePickerAsset } from "expo-image-picker";
 
 import {
   CreateMedicationRequest,
@@ -7,6 +7,7 @@ import {
 } from "@/types/medication-type";
 
 import axiosConfig from "./axiosConfig";
+import { buildFormData } from "./form-data";
 
 export const medicationService = {
   // GET /api/medications/{id}
@@ -56,21 +57,14 @@ export const medicationService = {
   },
 
   scanMedicationImage: async (
-    imageAsset: any,
+    imageAsset: Pick<ImagePickerAsset, "uri" | "fileName" | "mimeType">,
   ): Promise<MedicationScanResponse> => {
-    const formData = new FormData();
-
-    if (Platform.OS === "web") {
-      const response = await fetch(imageAsset.uri);
-      const blob = await response.blob();
-      formData.append("image", blob, imageAsset.fileName ?? "scan.jpg");
-    } else {
-      formData.append("image", {
-        uri: imageAsset.uri,
-        name: imageAsset.fileName ?? "scan.jpg",
-        type: imageAsset.mimeType ?? "image/jpeg",
-      } as any);
-    }
+    // "image" ist der Parametername im C#-Controller
+    const formData = await buildFormData("image", {
+      uri: imageAsset.uri,
+      name: imageAsset.fileName ?? "scan.jpg",
+      type: imageAsset.mimeType ?? "image/jpeg",
+    });
 
     const response = await axiosConfig.post<MedicationScanResponse>(
       "/medications/scan",

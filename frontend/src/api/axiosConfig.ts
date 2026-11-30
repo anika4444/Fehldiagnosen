@@ -1,18 +1,24 @@
 import axios from "axios";
 import Constants from "expo-constants";
-import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+
+import { readValidToken } from "@/auth/auth-storage";
 
 // Kommt aus LAN_IP in der .env im Projekt-Root (eingelesen in app.config.js). Leer = Emulator/localhost.
 const LAN_IP = (Constants.expoConfig?.extra?.lanIp as string | undefined) ?? "";
 
 const getBaseURL = () => {
-  if (__DEV__ && LAN_IP && (Platform.OS === "android" || Platform.OS === "ios")) {
+  // Entwicklung am echten Handy: IP des PCs aus LAN_IP
+  if (
+    __DEV__ &&
+    LAN_IP &&
+    (Platform.OS === "android" || Platform.OS === "ios")
+  ) {
     return `http://${LAN_IP}:5238/api`;
-const getBaseURL = () => {
-  // Kommt je nach Umgebung aus config/<env>.env bzw. config/<env>.local.env
-  // (oder frontend/.env.local). Expo baut den Wert beim Bundeln fest ein.
-  // Für ein echtes Handy hier die LAN-IP setzen, z. B. http://192.168.0.198:5238/api
+  }
+
+  // Kommt je nach Umgebung aus config/<env>.env bzw. config/<env>.local.env.
+  // Expo baut den Wert beim Bundeln fest ein.
   const configured = process.env.EXPO_PUBLIC_API_URL;
   if (configured) {
     return configured;
@@ -30,19 +36,20 @@ const api = axios.create({
   },
 });
 
-// REQUEST INTERCEPTOR: Wird vor JEDEM API-Aufruf ausgeführt
+type UnauthorizedHandler = () => void | Promise<void>;
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+// Der AuthProvider meldet sich hier an, damit eine 401-Antwort die Sitzung beendet
+export const setUnauthorizedHandler = (handler: UnauthorizedHandler | null) => {
+  onUnauthorized = handler;
+};
+
+//REQUEST INTERCEPTOR: Wird vor JEDEM API-Aufruf ausgeführt
 api.interceptors.request.use(
   async (config) => {
-    let token: string | null = null;
-
     try {
-      if (Platform.OS === "web") {
-        // Token aus dem LocalStorage für Web
-        token = localStorage.getItem("userToken");
-      } else {
-        // Token aus dem SecureStore für Mobile (iOS/Android)
-        token = await SecureStore.getItemAsync("userToken");
-      }
+      // Abgelaufene Tokens werden nicht mehr mitgeschickt
+      const token = await readValidToken();
 
       if (token) {
         // Token in den Authorization Header einfügen
@@ -55,6 +62,24 @@ api.interceptors.request.use(
     return config;
   },
   (error) => {
+    return Promise.reject(error);
+  },
+);
+
+//Login-Endpunkt: wird auch von userService verwendet
+export const LOGIN_PATH = "/authenticate/login";
+
+//RESPONSE INTERCEPTOR: Bei 401 wird zentral abgemeldet.
+//Der AuthProvider löscht dann die Sitzung, das AuthGate in _layout.tsx leitet zum Login.
+//Ausnahme ist der Login-Aufruf selbst: Ein 401 dort heißt nur "falsche Zugangsdaten"
+//und wird vom Login-Screen angezeigt.
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const isLoginRequest = error.config?.url === LOGIN_PATH;
+    if (error.response?.status === 401 && !isLoginRequest && onUnauthorized) {
+      await onUnauthorized();
+    }
     return Promise.reject(error);
   },
 );

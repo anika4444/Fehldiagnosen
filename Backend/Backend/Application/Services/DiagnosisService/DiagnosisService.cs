@@ -1,9 +1,11 @@
-﻿using Backend.Application.Common.Results;
+﻿using Backend.Application.Common.Access;
+using Backend.Application.Common.Results;
 using Backend.Application.Mapper;
 using Backend.Application.Repositories;
 using Backend.Application.Services.DiagnosisService.Dto;
 using Backend.Application.Services.MedicalHistoryEntryService.Dto;
 using Backend.Domain.Entities;
+using Backend.Domain.Enums;
 
 namespace Backend.Application.Services.DiagnosisService
 {
@@ -22,13 +24,12 @@ namespace Backend.Application.Services.DiagnosisService
 
         public async Task<ServiceResult<IEnumerable<DiagnosisResponse>>> GetAllAsync(int patientId, string? userId)
         {
-            var patient = await _patientRepository.FindByIdAsync(patientId);
+            var access = await _patientRepository.EnsureAccessAsync(patientId, userId);
 
-            if (patient == null)
-                return ServiceResult<IEnumerable<DiagnosisResponse>>.NotFound($"Patient {patientId} existiert nicht.");
-
-            if (userId != null && patient.UserId != userId)
-                return ServiceResult<IEnumerable<DiagnosisResponse>>.Forbidden("Kein Zugriff auf diesen Patienten.");
+            if (!access.IsSuccess)
+            {
+                return access.ToFailure<IEnumerable<DiagnosisResponse>>();
+            }
 
             var diagnoses = await _diagnosisRepository.FindAllByPatientIdAsync(patientId);
             return ServiceResult<IEnumerable<DiagnosisResponse>>.Success(
@@ -43,43 +44,46 @@ namespace Backend.Application.Services.DiagnosisService
             if (diagnosis == null)
                 return ServiceResult<DiagnosisResponse>.NotFound($"Diagnose {diagnosisId} existiert nicht.");
 
-            var patient = await _patientRepository.FindByIdAsync(diagnosis.PatientId);
+            var access = await _patientRepository.EnsureAccessAsync(diagnosis.PatientId, userId);
 
-            if (userId != null && (patient == null || patient.UserId != userId))
-                return ServiceResult<DiagnosisResponse>.Forbidden("Kein Zugriff auf diese Diagnose.");
+            if (!access.IsSuccess)
+            {
+                return access.ToFailure<DiagnosisResponse>();
+            }
 
             return ServiceResult<DiagnosisResponse>.Success(_mapper.ToDiagnosisResponse(diagnosis));
         }
 
-        public async Task<ServiceResult<DiagnosisResponse>> CreateAsync(int patientId, CreateDiagnosisRequest request, string? userId)
+        public async Task<ServiceResult<DiagnosisResponse>> CreateAsync(int patientId, CreateDiagnosisRequest request, EntryBy entryBy, string? userId)
         {
-            var patient = await _patientRepository.FindByIdAsync(patientId);
+            var access = await _patientRepository.EnsureAccessAsync(patientId, userId);
 
-            if (patient == null)
-                return ServiceResult<DiagnosisResponse>.NotFound($"Patient {request.PatientId} existiert nicht.");
-
-            if (userId != null && patient.UserId != userId)
-                return ServiceResult<DiagnosisResponse>.Forbidden("Kein Zugriff auf diesen Patienten.");
-
-            var diagnosis = new Diagnosis
+            if (!access.IsSuccess)
             {
-                PatientId = patientId,
-                Title = request.Title,
-                Description = request.Description ?? string.Empty,
-                IcdCode = request.IcdCode ?? string.Empty,
-                Severity = request.Severity ?? string.Empty,
-                SideLocalization = request.SideLocalization ?? string.Empty,
-                ConditionStatus = request.ConditionStatus,
-                EntryBy = request.EntryBy,
-                MedicationText = request.MedicationText ?? string.Empty,
-                Symptoms = request.Symptoms ?? string.Empty,
-                Findings = request.Findings ?? string.Empty,
-                TherapeuticMeasures = request.TherapeuticMeasures ?? string.Empty,
-                Note = request.Note ?? string.Empty,
-                DiagnosisDate = request.DiagnosisDate ?? DateTime.UtcNow,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            };
+                return access.ToFailure<DiagnosisResponse>();
+            }
+
+            if (request.ConditionStatus is not { } conditionStatus)
+                return ServiceResult<DiagnosisResponse>.Invalid("Status der Diagnose fehlt.");
+
+            if (string.IsNullOrWhiteSpace(request.Title))
+                return ServiceResult<DiagnosisResponse>.Invalid("Titel der Diagnose fehlt.");
+
+            var diagnosis = Diagnosis.Create(
+                patientId,
+                request.Title,
+                conditionStatus,
+                entryBy,
+                description: request.Description,
+                icdCode: request.IcdCode,
+                severity: request.Severity,
+                sideLocalization: request.SideLocalization,
+                medicationText: request.MedicationText,
+                symptoms: request.Symptoms,
+                findings: request.Findings,
+                therapeuticMeasures: request.TherapeuticMeasures,
+                note: request.Note,
+                diagnosisDate: request.DiagnosisDate);
 
             var newDiagnosis = await _diagnosisRepository.AddAsync(diagnosis);
             return ServiceResult<DiagnosisResponse>.Success(_mapper.ToDiagnosisResponse(newDiagnosis));
@@ -87,35 +91,46 @@ namespace Backend.Application.Services.DiagnosisService
 
         public async Task<ServiceResult<DiagnosisResponse>> UpdateAsync(int patientId, int diagnosisId, UpdateDiagnosisRequest request, string? userId)
         {
-            var patient = await _patientRepository.FindByIdAsync(patientId);
+            var access = await _patientRepository.EnsureAccessAsync(patientId, userId);
 
-            if (patient == null)
-                return ServiceResult<DiagnosisResponse>.NotFound($"Patient {patientId} existiert nicht.");
-
-            if (userId != null && patient.UserId != userId)
-                return ServiceResult<DiagnosisResponse>.Forbidden("Kein Zugriff auf diese Diagnose.");
+            if (!access.IsSuccess)
+            {
+                return access.ToFailure<DiagnosisResponse>();
+            }
 
             var existingEntry = await _diagnosisRepository.FindByIdAsync(diagnosisId);
 
             if (existingEntry == null || existingEntry.PatientId != patientId)
                 return ServiceResult<DiagnosisResponse>.NotFound($"Diagnose mit ID {diagnosisId} existiert nicht.");
 
-            existingEntry.Title = request.Title ?? existingEntry.Title;
-            existingEntry.Description = request.Description ?? existingEntry.Description;
-            existingEntry.IcdCode = request.IcdCode ?? existingEntry.IcdCode;
-            existingEntry.Severity = request.Severity ?? existingEntry.Severity;
-            existingEntry.SideLocalization = request.SideLocalization ?? existingEntry.SideLocalization;
-            existingEntry.ConditionStatus = request.ConditionStatus ?? existingEntry.ConditionStatus;
-            existingEntry.MedicationText = request.MedicationText ?? existingEntry.MedicationText;
-            existingEntry.Symptoms = request.Symptoms ?? existingEntry.Symptoms;
-            existingEntry.Findings = request.Findings ?? existingEntry.Findings;
-            existingEntry.TherapeuticMeasures = request.TherapeuticMeasures ?? existingEntry.TherapeuticMeasures;
-            existingEntry.Note = request.Note ?? existingEntry.Note;
-            existingEntry.DiagnosisDate = request.DiagnosisDate ?? existingEntry.DiagnosisDate;
-            existingEntry.AiExplanation = request.AiExplanation ?? existingEntry.AiExplanation;
-            existingEntry.UpdatedAt = DateTime.UtcNow;
+            existingEntry.Update(
+                title: request.Title,
+                description: request.Description,
+                icdCode: request.IcdCode,
+                severity: request.Severity,
+                sideLocalization: request.SideLocalization,
+                conditionStatus: request.ConditionStatus,
+                medicationText: request.MedicationText,
+                symptoms: request.Symptoms,
+                findings: request.Findings,
+                therapeuticMeasures: request.TherapeuticMeasures,
+                note: request.Note,
+                diagnosisDate: request.DiagnosisDate);
 
             var updatedEntry = await _diagnosisRepository.UpdateAsync(existingEntry);
+            return ServiceResult<DiagnosisResponse>.Success(_mapper.ToDiagnosisResponse(updatedEntry));
+        }
+
+        public async Task<ServiceResult<DiagnosisResponse>> UpdateAiExplanation(int diagnosisId, string? aiExplanation)
+        {
+            var diagnosis = await _diagnosisRepository.FindByIdAsync(diagnosisId);
+
+            if (diagnosis == null)
+                return ServiceResult<DiagnosisResponse>.NotFound($"Diagnose {diagnosisId} existiert nicht.");
+
+            diagnosis.UpdateAiExplanation(aiExplanation);
+
+            var updatedEntry = await _diagnosisRepository.UpdateAsync(diagnosis);
             return ServiceResult<DiagnosisResponse>.Success(_mapper.ToDiagnosisResponse(updatedEntry));
         }
 
@@ -126,10 +141,12 @@ namespace Backend.Application.Services.DiagnosisService
             if (existing == null)
                 return ServiceResult.NotFound($"Diagnose {diagnosisId} existiert nicht.");
 
-            var patient = await _patientRepository.FindByIdAsync(existing.PatientId);
+            var access = await _patientRepository.EnsureAccessAsync(existing.PatientId, userId);
 
-            if (userId != null && (patient == null || patient.UserId != userId))
-                return ServiceResult.Forbidden("Kein Zugriff auf diese Diagnose.");
+            if (!access.IsSuccess)
+            {
+                return access.ToFailure();
+            }
 
             await _diagnosisRepository.DeleteAsync(existing);
             return ServiceResult.Success();

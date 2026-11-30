@@ -47,11 +47,20 @@ public class ObservabilityApiTests : IClassFixture<BackendApiFactory>
         await client.GetAsync("/api/version");
         await client.GetAsync("/api/health");
 
+        // Die Health-Metrik schreibt ein Hintergrund-Publisher (erstmals ca. 5 s nach dem Start),
+        // daher kurz darauf warten statt sofort zu prüfen
+        const string databaseHealthy = "aspnetcore_healthcheck_status{name=\"database\"} 1";
         var metrics = await client.GetStringAsync("/metrics");
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!metrics.Contains(databaseHealthy) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(500);
+            metrics = await client.GetStringAsync("/metrics");
+        }
 
         Assert.Contains("http_request_duration_seconds", metrics);
         Assert.Contains("endpoint=\"/api/version\"", metrics);
-        Assert.Contains("aspnetcore_healthcheck_status{name=\"database\"} 1", metrics);
+        Assert.Contains(databaseHealthy, metrics);
     }
 
     [Fact]

@@ -111,13 +111,15 @@ namespace Backend.Infrastructure.Observability
             return app;
         }
 
+        // Ohne Login erreichbar (Ausnahme von der globalen FallbackPolicy):
+        // Docker-Healthcheck, docker:check und Prometheus senden kein Token
         public static WebApplication MapObservabilityEndpoints(this WebApplication app)
         {
             app.MapHealthChecks("/api/health/live", new HealthCheckOptions
             {
                 Predicate = _ => false,
                 ResponseWriter = WriteHealthResponse
-            });
+            }).AllowAnonymous();
 
             app.MapHealthChecks("/api/health", new HealthCheckOptions
             {
@@ -131,9 +133,9 @@ namespace Backend.Infrastructure.Observability
                     [HealthStatus.Degraded] = StatusCodes.Status503ServiceUnavailable,
                     [HealthStatus.Unhealthy] = StatusCodes.Status503ServiceUnavailable
                 }
-            });
+            }).AllowAnonymous();
 
-            app.MapMetrics("/metrics");
+            app.MapMetrics("/metrics").AllowAnonymous();
             return app;
         }
 

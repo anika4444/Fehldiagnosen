@@ -1,3 +1,18 @@
+// Entspricht dem Backend-Enum ConditionStatus (wird numerisch serialisiert)
+export enum ConditionStatus {
+  Chronical = 0,
+  Active = 1,
+  InRemission = 2,
+  Unknown = 3,
+}
+
+export const CONDITION_STATUS_LABELS: Record<ConditionStatus, string> = {
+  [ConditionStatus.Chronical]: "Chronisch",
+  [ConditionStatus.Active]: "Aktiv",
+  [ConditionStatus.InRemission]: "In Remission",
+  [ConditionStatus.Unknown]: "Unbekannt",
+};
+
 export interface DiagnosisEntryResponse {
   id: number;
   patientId: number;
@@ -6,7 +21,7 @@ export interface DiagnosisEntryResponse {
   icdCode?: string;
   severity?: string;
   sideLocalization?: string;
-  status?: string;
+  conditionStatus?: ConditionStatus;
   medicationText?: string;
   symptoms?: string;
   findings?: string;
@@ -25,29 +40,13 @@ export interface CreateDiagnosisEntryRequest {
   icdCode?: string;
   severity?: string;
   sideLocalization?: string;
-  status?: string;
+  conditionStatus: ConditionStatus;
   medicationText?: string;
   symptoms?: string;
   findings?: string;
   therapeuticMeasures?: string;
   note?: string;
   diagnosisDate: string;
-}
-
-export interface DiagnosisEntryRequest {
-  title: string;
-  description?: string;
-  icdCode?: string;
-  severity?: string;
-  sideLocalization?: string;
-  status?: string;
-  medicationText?: string;
-  symptoms?: string;
-  findings?: string;
-  therapeuticMeasures?: string;
-  note?: string;
-  diagnosisDate: string;
-  aiExplanation?: string | null;
 }
 
 export interface UpdateDiagnosisEntryRequest {
@@ -56,7 +55,7 @@ export interface UpdateDiagnosisEntryRequest {
   icdCode?: string;
   severity?: string;
   sideLocalization?: string;
-  status?: string;
+  conditionStatus?: ConditionStatus;
   medicationText?: string;
   symptoms?: string;
   findings?: string;

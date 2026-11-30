@@ -12,7 +12,7 @@ namespace Backend.Tests.Integration;
 [Trait("Category", "Integration")]
 public class MedicationApiTests : IClassFixture<BackendApiFactory>
 {
-    private const string Password = "geheim123";
+    private const string Password = "Geheim12345"; // erfüllt die Passwort-Regeln (min. 10 Zeichen, Groß-/Kleinbuchstabe, Ziffer)
 
     private readonly BackendApiFactory _factory;
 

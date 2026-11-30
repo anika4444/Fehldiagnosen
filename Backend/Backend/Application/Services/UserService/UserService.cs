@@ -1,9 +1,8 @@
 ﻿using Backend.Application.Common.Results;
+using Backend.Application.Repositories;
 using Backend.Application.Services.UserService.Dto;
 using Backend.Domain.Entities;
-using Backend.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -13,23 +12,51 @@ namespace Backend.Application.Services.UserService
 {
     public class UserService : IUserService
     {
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly RoleManager<IdentityRole> _roleManager;
-        private readonly IConfiguration _configuration;
-        private readonly MySqlDbContext _dbContext;
+        private const string InvalidCredentialsMessage = "Benutzername oder Passwort ist falsch.";
+        private const string RegistrationFailedMessage = "Die Registrierung ist fehlgeschlagen. Bitte versuchen Sie es erneut.";
 
-        public UserService(UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager, IConfiguration configuration, MySqlDbContext context)
+        private readonly UserManager<ApplicationUser> _userManager;
+        private readonly SignInManager<ApplicationUser> _signInManager;
+        private readonly IConfiguration _configuration;
+        private readonly IPatientRepository _patientRepository;
+        private readonly ITransactionRunner _transactionRunner;
+
+        public UserService(
+            UserManager<ApplicationUser> userManager,
+            SignInManager<ApplicationUser> signInManager,
+            IConfiguration configuration,
+            IPatientRepository patientRepository,
+            ITransactionRunner transactionRunner)
         {
             _userManager = userManager;
-            _roleManager = roleManager;
+            _signInManager = signInManager;
             _configuration = configuration;
-            _dbContext = context;
+            _patientRepository = patientRepository;
+            _transactionRunner = transactionRunner;
         }
 
         public async Task<ServiceResult<Object>> Login(LoginDto loginDto)
         {
             var user = await _userManager.FindByNameAsync(loginDto.Username);
-            if (user != null && await _userManager.CheckPasswordAsync(user, loginDto.Password))
+            if (user == null)
+            {
+                return ServiceResult<Object>.Unauthorized(InvalidCredentialsMessage);
+            }
+
+            // Zählt Fehlversuche und sperrt das Konto nach MaxFailedAccessAttempts (siehe Program.cs).
+            // Ein erfolgreicher Login setzt den Zähler zurück. Es wird kein Cookie gesetzt.
+            var signInResult = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true);
+
+            if (signInResult.IsLockedOut)
+            {
+                var lockoutEnd = await _userManager.GetLockoutEndDateAsync(user);
+                var minutes = lockoutEnd.HasValue
+                    ? Math.Max(1, (int)Math.Ceiling((lockoutEnd.Value - DateTimeOffset.UtcNow).TotalMinutes))
+                    : 15;
+                return ServiceResult<Object>.Unauthorized($"Zu viele fehlgeschlagene Anmeldeversuche. Das Konto ist für {minutes} Minuten gesperrt.");
+            }
+
+            if (signInResult.Succeeded)
             {
                 var userRoles = await _userManager.GetRolesAsync(user);
                 var authClaims = new List<Claim>
@@ -40,7 +67,7 @@ namespace Backend.Application.Services.UserService
 
                 authClaims.AddRange(userRoles.Select(role => new Claim(ClaimTypes.Role, role)));
 
-                var patient = await _dbContext.Patients.FirstOrDefaultAsync(p => p.UserId == user.Id);
+                var patient = await _patientRepository.FindByUserIdAsync(user.Id);
                 if (patient != null)
                 {
                     authClaims.Add(new Claim("PatientId", patient.Id.ToString()));
@@ -48,19 +75,23 @@ namespace Backend.Application.Services.UserService
 
                 var authSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration.GetSection("JwtSettings")["Secret"]));
 
+                var expiresInMinutes = _configuration.GetValue<int?>("JwtSettings:ExpiresInMinutes") ?? 60;
+
                 var token = new JwtSecurityToken(
                     claims: authClaims,
+                    expires: DateTime.UtcNow.AddMinutes(expiresInMinutes),
                     signingCredentials: new SigningCredentials(authSigningKey, SecurityAlgorithms.HmacSha256));
 
                 return ServiceResult<Object>.Success(new
                 {
                     token = new JwtSecurityTokenHandler().WriteToken(token),
+                    expiration = token.ValidTo,
                     userId = user.Id,
                     patientId = patient?.Id,
                     firstName = patient?.FirstName
                 });
             }
-            return ServiceResult<Object>.Unauthorized("Invalid username or password.");
+            return ServiceResult<Object>.Unauthorized(InvalidCredentialsMessage);
         }
 
         public async Task<ServiceResult> Register(RegisterDto registerDto)
@@ -69,56 +100,53 @@ namespace Backend.Application.Services.UserService
 
             if (userExists != null)
             {
-                return ServiceResult.Conflict("User already exists.");
+                return ServiceResult.Conflict("Dieser Benutzername ist bereits vergeben.");
             }
 
-            ApplicationUser user = new ApplicationUser()
+            try
+            {
+                // User, Rolle und Patient gemeinsam: Schlägt ein Schritt fehl, wird nichts gespeichert
+                return await _transactionRunner.RunAsync(() => CreatePatientUserAsync(registerDto));
+            }
+            catch (Exception)
+            {
+                return ServiceResult.InternalServerError(RegistrationFailedMessage);
+            }
+        }
+
+        private async Task<ServiceResult> CreatePatientUserAsync(RegisterDto registerDto)
+        {
+            var user = new ApplicationUser()
             {
                 Email = registerDto.Email,
                 SecurityStamp = Guid.NewGuid().ToString(),
                 UserName = registerDto.UserName
             };
 
-            IdentityResult result = await _userManager.CreateAsync(user, registerDto.Password);
-            if (!result.Succeeded)
+            var createResult = await _userManager.CreateAsync(user, registerDto.Password);
+            if (!createResult.Succeeded)
             {
-                return ServiceResult.Invalid("User creation failed! Please check user details and try again.");
+                // Texte kommen aus GermanIdentityErrorDescriber (z.B. Passwort-Regeln)
+                return ServiceResult.Invalid(string.Join(" ", createResult.Errors.Select(e => e.Description)));
             }
 
-            if (!string.IsNullOrEmpty(registerDto.Role))
+            var roleResult = await _userManager.AddToRoleAsync(user, "Patient");
+            if (!roleResult.Succeeded)
             {
-                if (registerDto.Role.Equals("Patient", StringComparison.OrdinalIgnoreCase))
-                {
-                    registerDto.Role = "Patient";
-                }
-                else if (registerDto.Role.Equals("Arzt", StringComparison.OrdinalIgnoreCase))
-                {
-                    registerDto.Role = "Arzt";
-                }
-
-                if (!await _roleManager.RoleExistsAsync(registerDto.Role))
-                {
-                    await _roleManager.CreateAsync(new IdentityRole(registerDto.Role));
-                }
-
-                await _userManager.AddToRoleAsync(user, registerDto.Role);
+                return ServiceResult.InternalServerError(RegistrationFailedMessage);
             }
 
-            if (registerDto.Role == "Patient")
+            var newPatient = new Patient
             {
-                var newPatient = new Patient
-                {
-                    UserId = user.Id,
-                    ApplicationUser = user,
-                    UserName = registerDto.UserName,
-                    FirstName = registerDto.FirstName,
-                    LastName = registerDto.LastName,
-                    DateOfBirth = registerDto.DateOfBirth,
-                };
+                UserId = user.Id,
+                ApplicationUser = user,
+                UserName = registerDto.UserName,
+                FirstName = registerDto.FirstName,
+                LastName = registerDto.LastName,
+                DateOfBirth = registerDto.DateOfBirth,
+            };
 
-                _dbContext.Patients.Add(newPatient);
-                await _dbContext.SaveChangesAsync();
-            }
+            await _patientRepository.AddAsync(newPatient);
 
             return ServiceResult.Success();
         }

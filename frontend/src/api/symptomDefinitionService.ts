@@ -6,14 +6,16 @@ export interface SymptomDefinitionResult {
 }
 
 export const symptomDefinitionService = {
-  search: async (name: string): Promise<SymptomDefinitionResult[]> => {
-    try {
-      const response = await api.get(
-        `/symptoms/definition?name=${encodeURIComponent(name)}`
-      );
-      return response.data ?? [];
-    } catch {
-      return [];
-    }
+  // Fehler werden nicht mehr verschluckt, damit das Eingabefeld sie anzeigen kann.
+  // signal: bricht die Anfrage ab, wenn eine neuere Suche startet
+  search: async (
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<SymptomDefinitionResult[]> => {
+    const response = await api.get(
+      `/symptoms/definition?name=${encodeURIComponent(name)}`,
+      { signal },
+    );
+    return response.data ?? [];
   },
 };
