@@ -1,48 +1,53 @@
 ﻿using Backend.Application.Common.Results;
 using Backend.Application.Repositories;
 using Backend.Application.Services.DrugInteractionService.Dto;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Backend.Application.Services.DrugInteractionService
 {
     public class DrugInteractionService:IDrugInteractionService
     {
+        private static readonly TimeSpan TranslationCacheDuration = TimeSpan.FromHours(12);
+
         private readonly IDrugInteractionRepository _interactionRepository;
         private readonly ITextTranslator _translator;
+        private readonly IMemoryCache _cache;
         private readonly ILogger<DrugInteractionService> _logger;
 
-        public DrugInteractionService(IDrugInteractionRepository interactionRepository, ITextTranslator translator, ILogger<DrugInteractionService> logger)
+        public DrugInteractionService(IDrugInteractionRepository interactionRepository, ITextTranslator translator, IMemoryCache cache, ILogger<DrugInteractionService> logger)
         {
             _logger = logger;
             _interactionRepository = interactionRepository;
             _translator = translator;
+            _cache = cache;
         }
 
-        public async Task<ServiceResult<List<string>>> CheckInteractionsAsync(string newAtcCode, List<string> existingAtcCodes)
+        public async Task<ServiceResult<List<InteractionWarningDto>>> CheckInteractionsAsync(string newAtcCode, List<string> existingAtcCodes)
         {
             try
             {
-                var warnings = new List<string>();
+                var warnings = new List<InteractionWarningDto>();
 
                 if (string.IsNullOrWhiteSpace(newAtcCode))
                 {
-                    return ServiceResult<List<string>>.Invalid("Es wurde kein richtiger ATC Code gefunden.");
+                    return ServiceResult<List<InteractionWarningDto>>.Invalid("Es wurde kein richtiger ATC Code gefunden.");
                 }
 
                 if (existingAtcCodes == null || !existingAtcCodes.Any())
                 {
-                    return ServiceResult<List<string>>.Invalid("Es gibt keine existierende Medikamente.");
+                    return ServiceResult<List<InteractionWarningDto>>.Invalid("Es gibt keine existierende Medikamente.");
                 }
 
                 var newDrugBankId = await _interactionRepository.GetDrugBankIdByAtcCodeAsync(newAtcCode);
                 if (string.IsNullOrEmpty(newDrugBankId))
                 {
-                    return ServiceResult<List<string>>.NotFound("Das neue Medikament konnte nicht gefunden werden.");
+                    return ServiceResult<List<InteractionWarningDto>>.NotFound("Das neue Medikament konnte nicht gefunden werden.");
                 }
 
                 var existingDrugBankIds = await _interactionRepository.GetDrugBankIdsByAtcCodesAsync(existingAtcCodes);
                 if (!existingDrugBankIds.Any())
                 {
-                    return ServiceResult<List<string>>.NotFound("Es konnten keine existierende Medikamente gefunden werden.");
+                    return ServiceResult<List<InteractionWarningDto>>.NotFound("Es konnten keine existierende Medikamente gefunden werden.");
                 }
 
                 var interactions = await _interactionRepository.GetInteractionsAsync(newDrugBankId, existingDrugBankIds);
@@ -53,30 +58,20 @@ namespace Backend.Application.Services.DrugInteractionService
 
                 foreach (var interaction in uniqueInteractions)
                 {
-                    string finalDescription = interaction.Description;
-
-                    if(!string.IsNullOrWhiteSpace(interaction.Description))
+                    var finalDescription = await TranslateSafeAsync(interaction.Description);
+                    warnings.Add(new InteractionWarningDto
                     {
-                        try
-                        {
-                            finalDescription = await _translator.TranslateToGermanAsync(interaction.Description);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Übersetzung der Wechselwirkung fehlgeschlagen, englischer Text wird verwendet");
-                            finalDescription = interaction.Description;
-                        }
-                    }
-
-                    warnings.Add($"[WARNUNG] Wechselwirkung mit {interaction.TargetName}: {finalDescription}");
+                        InteractingDrug = interaction.TargetName,
+                        Description = finalDescription
+                    });
                 }
 
-                return ServiceResult<List<string>>.Success(warnings);
+                return ServiceResult<List<InteractionWarningDto>>.Success(warnings);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Wechselwirkungsprüfung für ATC-Code {AtcCode} fehlgeschlagen", newAtcCode);
-                return ServiceResult<List<string>>.InternalServerError($"Fehler bei der Wechselwirkungsprüfung: {ex.Message}");
+                return ServiceResult<List<InteractionWarningDto>>.InternalServerError($"Fehler bei der Wechselwirkungsprüfung: {ex.Message}");
             }
         }
 
@@ -227,8 +222,72 @@ namespace Backend.Application.Services.DrugInteractionService
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Wechselwirkungsprüfung für das Notfallportal fehlgeschlagen");
                 return ServiceResult<InteractionCheckResultDto>.InternalServerError($"Fehler bei der Wechselwirkungsprüfung: {ex.Message}");
             }
+        }
+
+        // Geprüfte Wirkstoffdaten (Nebenwirkungen je ATC-Code, Wechselwirkungen) für die KI-Zusammenfassung
+        public async Task<VerifiedDrugDataDto> GetVerifiedDrugDataAsync(IEnumerable<string?> atcCodes)
+        {
+            var result = new VerifiedDrugDataDto();
+
+            var distinctAtcCodes = atcCodes
+                .Where(code => !string.IsNullOrWhiteSpace(code))
+                .Select(code => code!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (distinctAtcCodes.Count == 0)
+            {
+                return result;
+            }
+
+            try
+            {
+                var drugBankIdByAtcCode = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var atcCode in distinctAtcCodes)
+                {
+                    var drugBankId = await _interactionRepository.GetDrugBankIdByAtcCodeAsync(atcCode);
+                    if (!string.IsNullOrEmpty(drugBankId))
+                    {
+                        drugBankIdByAtcCode[atcCode] = drugBankId;
+                    }
+                }
+
+                if (drugBankIdByAtcCode.Count == 0)
+                {
+                    return result;
+                }
+
+                var drugBankIds = drugBankIdByAtcCode.Values.Distinct().ToList();
+                var detailsByDrugBankId = (await _interactionRepository.GetDrugDetailsAsync(drugBankIds))
+                    .GroupBy(d => d.DrugBankId)
+                    .ToDictionary(g => g.Key, g => g.First());
+
+                foreach (var (atcCode, drugBankId) in drugBankIdByAtcCode)
+                {
+                    if (detailsByDrugBankId.TryGetValue(drugBankId, out var detail) && !string.IsNullOrWhiteSpace(detail.Toxicity))
+                    {
+                        result.SideEffectsByAtcCode[atcCode] = await TranslateSafeAsync(detail.Toxicity);
+                    }
+                }
+
+                var interactions = await _interactionRepository.GetInteractionsAmongAsync(drugBankIds);
+                foreach (var interaction in interactions.GroupBy(i => new { i.TargetName, i.Description }).Select(g => g.First()))
+                {
+                    var translatedDescription = await TranslateSafeAsync(interaction.Description);
+                    result.Interactions.Add($"Wechselwirkung mit {interaction.TargetName}: {translatedDescription}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // Ohne geprüfte Daten darf die KI keine Angaben machen; sie meldet dann "keine geprüften Angaben"
+                _logger.LogError(ex, "Geprüfte Wirkstoffdaten für die Checkup-Zusammenfassung konnten nicht geladen werden");
+                return new VerifiedDrugDataDto();
+            }
+
+            return result;
         }
 
         private async Task<string> TranslateWithTimeoutAsync(string text)
@@ -242,9 +301,21 @@ namespace Backend.Application.Services.DrugInteractionService
         {
             if (string.IsNullOrWhiteSpace(text)) return string.Empty;
 
+            var cacheKey = $"translation:en-de:{text}";
+            if (_cache.TryGetValue(cacheKey, out string? cached) && cached != null)
+            {
+                return cached;
+            }
+
             try
             {
-                return await _translator.TranslateToGermanAsync(text);
+                var translation = await _translator.TranslateToGermanAsync(text);
+                // Nur erfolgreiche Übersetzungen cachen, damit nach einem Fehler erneut versucht wird
+                _cache.Set(cacheKey, translation, new MemoryCacheEntryOptions
+                {
+                    SlidingExpiration = TranslationCacheDuration
+                });
+                return translation;
             }
             catch (Exception ex)
             {

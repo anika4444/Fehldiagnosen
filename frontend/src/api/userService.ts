@@ -1,39 +1,21 @@
-import { AxiosError } from "axios";
-
 import { LoginData, LoginResponse, RegisterData } from "@/types/user-type";
 
-import api from "./axiosConfig";
+import axiosConfig, { LOGIN_PATH } from "./axiosConfig";
 
-export const register = async (
-  userData: RegisterData,
-): Promise<RegisterData> => {
-  try {
-    const response = await api.post("/authenticate/register", userData);
-    return response.data;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    console.error(
-      "Registrierung fehlgeschlagen:",
-      axiosError.response?.data || axiosError.message,
+export const userService = {
+  register: async (userData: RegisterData): Promise<RegisterData> => {
+    const response = await axiosConfig.post<RegisterData>(
+      "/authenticate/register",
+      userData,
     );
-    throw axiosError;
-  }
-};
+    return response.data;
+  },
 
-export const login = async (loginData: LoginData): Promise<LoginResponse> => {
-  try {
-    const response = await api.post<LoginResponse>(
-      "/authenticate/login",
+  login: async (loginData: LoginData): Promise<LoginResponse> => {
+    const response = await axiosConfig.post<LoginResponse>(
+      LOGIN_PATH,
       loginData,
     );
-
     return response.data;
-  } catch (error) {
-    const axiosError = error as AxiosError;
-    console.error(
-      "Login fehlgeschlagen:",
-      axiosError.response?.data || axiosError.message,
-    );
-    throw axiosError;
-  }
+  },
 };

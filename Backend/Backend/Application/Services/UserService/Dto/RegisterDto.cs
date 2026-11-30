@@ -5,17 +5,26 @@ namespace Backend.Application.Services.UserService.Dto
 {
     public class RegisterDto
     {
-        [Required(ErrorMessage = "User Name is required")]
-        public string UserName { get; set; }
+        // Limits wie Patient bzw. AspNetUsers
+        [Required(ErrorMessage = "Benutzername ist erforderlich.")]
+        [MaxLength(256, ErrorMessage = "Der Benutzername darf höchstens 256 Zeichen lang sein.")]
+        public string UserName { get; set; } = string.Empty;
 
-        [Required(ErrorMessage = "Email is required")]
-        public string Email { get; set; }
+        [Required(ErrorMessage = "E-Mail ist erforderlich.")]
+        [EmailAddress(ErrorMessage = "Die E-Mail-Adresse ist ungültig.")]
+        [MaxLength(256, ErrorMessage = "Die E-Mail-Adresse darf höchstens 256 Zeichen lang sein.")]
+        public string Email { get; set; } = string.Empty;
 
-        [Required(ErrorMessage = "Password is required")]
-        public string Password { get; set; }
-        public string Role { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Passwort ist erforderlich.")]
+        [MaxLength(100, ErrorMessage = "Das Passwort darf höchstens 100 Zeichen lang sein.")]
+        public string Password { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Vorname ist erforderlich.")]
+        [MaxLength(100, ErrorMessage = "Der Vorname darf höchstens 100 Zeichen lang sein.")]
         public string FirstName { get; set; } = string.Empty;
 
+        [Required(ErrorMessage = "Nachname ist erforderlich.")]
+        [MaxLength(100, ErrorMessage = "Der Nachname darf höchstens 100 Zeichen lang sein.")]
         public string LastName { get; set; } = string.Empty;
 
         public DateTime DateOfBirth { get; set; }

@@ -42,6 +42,21 @@
             return new ServiceResult { ErrorMessage = errorMessage, ErrorType = ServiceErrorType.Forbidden };
         }
 
+        public static ServiceResult UnprocessableEntity(string errorMessage)
+        {
+            return new ServiceResult { ErrorMessage = errorMessage, ErrorType = ServiceErrorType.UnprocessableEntity };
+        }
+
+        public ServiceResult ToFailure()
+        {
+            return new ServiceResult { ErrorMessage = ErrorMessage, ErrorType = ErrorType };
+        }
+
+        public ServiceResult<TOther> ToFailure<TOther>()
+        {
+            return new ServiceResult<TOther> { ErrorMessage = ErrorMessage, ErrorType = ErrorType };
+        }
+
     }
     public class ServiceResult<T> : ServiceResult
     {
@@ -82,6 +97,11 @@
         public static ServiceResult<T> Forbidden(string errorMessage)
         {
             return new ServiceResult<T> { ErrorMessage = errorMessage, ErrorType = ServiceErrorType.Forbidden };
+        }
+
+        public static ServiceResult<T> UnprocessableEntity(string errorMessage)
+        {
+            return new ServiceResult<T> { ErrorMessage = errorMessage, ErrorType = ServiceErrorType.UnprocessableEntity };
         }
     }
 }

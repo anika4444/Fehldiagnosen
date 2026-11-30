@@ -29,7 +29,7 @@ namespace Backend.Tests.Stress;
 [Trait("Category", "Stress")]
 public class ApiStressTests
 {
-    private const string Password = "geheim123";
+    private const string Password = "Geheim12345"; // erfüllt die Passwort-Regeln (min. 10 Zeichen, Groß-/Kleinbuchstabe, Ziffer)
 
     private readonly ITestOutputHelper _output;
     private readonly ConcurrentBag<RequestResult> _results = new();

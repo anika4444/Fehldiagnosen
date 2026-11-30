@@ -1,7 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, useColorScheme, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 
 import { CommunicationLevelModal } from "@/components/communicationlevel/CommunicationLevelModal";
 import { ThemedText } from "@/components/themed-text";
@@ -9,9 +9,12 @@ import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useCommunicationLevel } from "@/hooks/use-communication";
 import { usePatient } from "@/hooks/use-patient";
-import { showSuccessAlert } from "@/utils/alerts";
+import { SelectedCommunicationAnswer } from "@/types/communication-type";
+import { showErrorAlert, showSuccessAlert } from "@/utils/alerts";
+import { getErrorMessage } from "@/utils/errors";
 
 const CommunicationLevel = () => {
   const { patientId } = usePatient();
@@ -22,13 +25,20 @@ const CommunicationLevel = () => {
   const { questions, currentLevel, saveLevel } =
     useCommunicationLevel(patientId);
 
-  const handleSave = async (ids: number[]) => {
+  const handleSave = async (answers: SelectedCommunicationAnswer[]) => {
     try {
-      await saveLevel(ids);
+      await saveLevel(answers);
       setModalVisible(false);
       showSuccessAlert("Kommunikationslevel erfolgreich gespeichert.");
     } catch (e) {
       console.error(e);
+      // z.B. "Bitte beantworten Sie alle Fragen." vom Backend
+      showErrorAlert(
+        getErrorMessage(
+          e,
+          "Das Kommunikationslevel konnte nicht gespeichert werden.",
+        ),
+      );
     }
   };
 

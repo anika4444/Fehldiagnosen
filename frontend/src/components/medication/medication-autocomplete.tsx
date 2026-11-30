@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -15,6 +14,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme.web";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 
 interface Props {
   value: string;
@@ -34,35 +34,28 @@ export function MedicationAutocomplete({
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
 
-  const [suggestions, setSuggestions] = useState<KnownMedicationResult[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [isValid, setIsValid] = useState(false);
+  const {
+    results: suggestions,
+    isLoading,
+    error: searchError,
+    search,
+    clear,
+  } = useDebouncedSearch(knownMedicationService.search, {
+    errorMessage:
+      "Die Medikamentensuche ist fehlgeschlagen. Bitte prüfen Sie Ihre Verbindung.",
+  });
+  const showSuggestions = suggestions.length > 0;
 
-  const handleChangeText = async (text: string) => {
+  const handleChangeText = (text: string) => {
     onChangeText(text);
-    setIsValid(false);
     onValidChange?.(false);
-
-    if (text.length < 2) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-
-    setIsLoading(true);
-    const results = await knownMedicationService.search(text);
-    setSuggestions(results);
-    setShowSuggestions(results.length > 0);
-    setIsLoading(false);
+    search(text);
   };
 
   const handleSelect = (medication: KnownMedicationResult) => {
     onSelect(medication);
-    setSuggestions([]);
-    setIsValid(true);
     onValidChange?.(true);
-    setShowSuggestions(false);
+    clear();
   };
 
   return (
@@ -87,6 +80,9 @@ export function MedicationAutocomplete({
       />
 
       {errorText && <ThemedText style={styles.error}>{errorText}</ThemedText>}
+      {searchError && (
+        <ThemedText style={styles.error}>{searchError}</ThemedText>
+      )}
 
       {isLoading && <ActivityIndicator size="small" color={theme.primary} />}
 

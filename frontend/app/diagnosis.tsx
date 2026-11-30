@@ -1,9 +1,7 @@
-import * as DocumentPicker from "expo-document-picker";
 import { router } from "expo-router";
-import React, { useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import React from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import { diagnosisService } from "@/api/diagnosisService";
 import { DiagnosisCard } from "@/components/diagnosisentry/diagnosis-card";
 import { DiagnosisForm } from "@/components/diagnosisentry/diagnosis-form";
 import { ThemedText } from "@/components/themed-text";
@@ -14,6 +12,7 @@ import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme.web";
 import { useDiagnosis } from "@/hooks/use-diagnosis";
 import { useFormState } from "@/hooks/use-form-state";
+import { useMedicalLetterUpload } from "@/hooks/use-medical-letter-upload";
 import { usePatient } from "@/hooks/use-patient";
 import {
   CreateDiagnosisEntryRequest,
@@ -36,7 +35,10 @@ const Diagnosis = () => {
   const { isFormVisible, editingItem, openForm, closeForm } =
     useFormState<DiagnosisEntryResponse>();
 
-  const [isScanning, setIsScanning] = useState(false);
+  const { isScanning, uploadMedicalLetter } = useMedicalLetterUpload(
+    patientId,
+    fetchEntries,
+  );
 
   const handleSave = async (payload: CreateDiagnosisEntryRequest) => {
     try {
@@ -62,38 +64,23 @@ const Diagnosis = () => {
 
   const handleFileUploadAndScan = async () => {
     try {
-      const docResult = await DocumentPicker.getDocumentAsync({
-        type: ["image/*", "application/pdf"],
-        copyToCacheDirectory: true,
-      });
-
-      if (docResult.canceled || !docResult.assets?.[0]) return;
-
-      const file = docResult.assets[0];
-
-      setIsScanning(true);
-
-      await diagnosisService.scanAndCreateDocument(patientId!, {
-        uri: file.uri,
-        name: file.name,
-        type: file.mimeType ?? "image/jpeg",
-      });
-
-      await fetchEntries();
-
-      showSuccessAlert(
-        "Arztbrief erfolgreich analysiert und als Diagnose hinzugefügt! Das Datum müsste nochmals angepasst werden, da es aktuell auf das heutige Datum gesetzt wird.",
+      const uploaded = await uploadMedicalLetter();
+      if (uploaded) {
+        showSuccessAlert(
+          "Arztbrief erfolgreich analysiert und als Diagnose hinzugefügt! Das Datum müsste nochmals angepasst werden, da es aktuell auf das heutige Datum gesetzt wird.",
+        );
+      }
+    } catch (err) {
+      showErrorAlert(
+        err instanceof Error && err.message
+          ? err.message
+          : "Der Arztbrief konnte nicht verarbeitet werden.",
       );
-    } catch (err: any) {
-      console.error(err);
-      showErrorAlert("Der Arztbrief konnte nicht verarbeitet werden.");
-    } finally {
-      setIsScanning(false);
     }
   };
 
-  return (
-    <ScrollView style={{ backgroundColor: theme.background }}>
+  const listHeader = (
+    <View>
       <HeaderView
         title="Diagnosen"
         subtitle="Ihre eingetragenen Diagnosen"
@@ -144,26 +131,29 @@ const Diagnosis = () => {
         <ThemedText type="subtitle" style={styles.sectionTitle}>
           Diagnosen
         </ThemedText>
-
-        <DataList
-          data={entries}
-          isLoading={isLoading}
-          error={error}
-          themeColor={theme.primary}
-          emptyMessage="Keine Diagnosen vorhanden."
-          renderItem={(entry) => (
-            <DiagnosisCard
-              key={entry.id}
-              patientId={patientId}
-              entry={entry}
-              onEdit={openForm}
-              onDelete={handleDelete}
-              onSave={saveEntry}
-            />
-          )}
-        />
       </View>
-    </ScrollView>
+    </View>
+  );
+
+  return (
+    <DataList
+      data={entries}
+      isLoading={isLoading}
+      error={error}
+      themeColor={theme.primary}
+      emptyMessage="Keine Diagnosen vorhanden."
+      style={{ backgroundColor: theme.background }}
+      ListHeaderComponent={listHeader}
+      keyboardShouldPersistTaps="handled"
+      renderItem={(entry) => (
+        <DiagnosisCard
+          patientId={patientId}
+          entry={entry}
+          onEdit={openForm}
+          onDelete={handleDelete}
+        />
+      )}
+    />
   );
 };
 
@@ -171,7 +161,8 @@ export default Diagnosis;
 
 const styles = StyleSheet.create({
   content: {
-    padding: 20,
+    paddingHorizontal: 20,
+    paddingTop: 20,
   },
   buttonContainer: {
     marginBottom: 8,

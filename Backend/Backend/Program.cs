@@ -14,9 +14,13 @@ using Backend.Application.Services.SymptomService;
 using Backend.Application.Services.UserService;
 using Backend.Domain.Entities;
 using Backend.Infrastructure.Repositories;
+using Backend.Infrastructure.TextExtraction;
+using Backend.Application.Services.TextExtractionService;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.Reflection;
 using Scalar.AspNetCore;
@@ -33,6 +37,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Backend.Infrastructure.Observability;
+using Backend.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -52,14 +57,24 @@ if (!string.IsNullOrWhiteSpace(lanIp))
     builder.Configuration.AddInMemoryCollection(lanSettings);
 }
 
+// CORS betrifft nur das Web-Frontend im Browser; die App auf iOS/Android sendet keinen Origin.
+// Erlaubte Origins kommen aus "Cors:AllowedOrigins". Ohne Eintrag ist kein fremder Origin erlaubt.
+// Keine Credentials nötig: Das Token geht als Authorization-Header mit, nicht als Cookie.
+const string FrontendCorsPolicy = "Frontend";
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+
+if (allowedOrigins.Any(origin => origin.Trim() == "*"))
+{
+    throw new InvalidOperationException("Cors:AllowedOrigins darf kein \"*\" enthalten. Bitte die Origins einzeln angeben.");
+}
+
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll", policy =>
+    options.AddPolicy(FrontendCorsPolicy, policy =>
     {
-        policy.SetIsOriginAllowed(origin => true)
-        .AllowAnyMethod()
-        .AllowAnyHeader()
-        .AllowCredentials();
+        policy.WithOrigins(allowedOrigins)
+            .AllowAnyMethod()
+            .AllowAnyHeader();
     });
 
     // The public emergency portal may only call from its own origin
@@ -139,8 +154,14 @@ builder.Services.AddHttpClient();
 // Strukturierte Logs, Health-Checks (/api/health) und Prometheus-Metriken (/metrics)
 builder.AddObservability();
 
+builder.Services.AddOptions<AiServiceOptions>()
+    .Bind(builder.Configuration.GetSection(AiServiceOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 builder.Services.AddScoped<IPatientSymptomRepository, MySqlSymptomRepository>();
 builder.Services.AddScoped<IPatientRepository, MySqlPatientRepository>();
+builder.Services.AddScoped<ITransactionRunner, MySqlTransactionRunner>();
 builder.Services.AddScoped<ISymptomDefinitionRepository, MySqlSymptomDefinitionRepository>();
 builder.Services.AddScoped<IMedicationRepository, MySqlMedicationRepository>();
 builder.Services.AddScoped<IMedicalHistoryEntryRepository, MySqlMedicalHistoryEntryRepository>();
@@ -154,7 +175,10 @@ builder.Services.AddScoped<IMedicationService, MedicationService>();
 builder.Services.AddScoped<IMedicalHistoryEntryService, MedicalHistoryEntryService>();
 builder.Services.AddScoped<IFamilyHistoryEntryService, FamilyHistoryEntryService>();
 builder.Services.AddScoped<IUserService, UserService>();
-builder.Services.AddScoped<IAIService, AIService>();
+builder.Services.AddScoped<IAiClient, AiClient>();
+builder.Services.AddScoped<IDiagnosisExplanationService, DiagnosisExplanationService>();
+builder.Services.AddScoped<IMedicalLetterInterpretationService, MedicalLetterInterpretationService>();
+builder.Services.AddScoped<IMedicationScanService, MedicationScanService>();
 builder.Services.AddScoped<IKnownMedicationRepository, MySqlKnownMedicationRepository>();
 builder.Services.AddScoped<IKnownMedicationService, KnownMedicationService>();
 builder.Services.AddScoped<IDiagnosisRepository, MySqlDiagnosisRepository>();
@@ -167,6 +191,7 @@ builder.Services.AddScoped<ICheckupService, CheckupService>();
 
 builder.Services.AddScoped<IMedicalLetterRepository, MySqlMedicalLetterRepository>();
 builder.Services.AddScoped<IAnonymizerService, AnonymizerService>();
+builder.Services.AddScoped<ITextExtractionService, WindowsOcrTextExtractionService>();
 
 builder.Services.AddScoped<IEmergencyAccessRepository, MySqlEmergencyAccessRepository>();
 builder.Services.AddScoped<IEmergencyAccessService, EmergencyAccessService>();
@@ -197,14 +222,23 @@ builder.Services.AddDbContext<MySqlDbContext>(options => options.UseMySQL(connec
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
-    options.Password.RequireDigit = false;
-    options.Password.RequireLowercase = false;
+    // Passwort-Regeln (gelten beim Anlegen/Ändern, nicht rückwirkend für bestehende Passwörter)
+    options.Password.RequiredLength = 10;
+    options.Password.RequireDigit = true;
+    options.Password.RequireLowercase = true;
+    options.Password.RequireUppercase = true;
     options.Password.RequireNonAlphanumeric = false;
-    options.Password.RequireUppercase = false;
-    options.Password.RequiredLength = 6;
+    options.Password.RequiredUniqueChars = 4;
+
+    // Sperre nach wiederholten Fehlversuchen beim Login (greift über CheckPasswordSignInAsync)
+    options.Lockout.MaxFailedAccessAttempts = 5;
+    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    options.Lockout.AllowedForNewUsers = true;
+
     options.SignIn.RequireConfirmedAccount = false;
 
 }).AddEntityFrameworkStores<MySqlDbContext>()
+  .AddErrorDescriber<GermanIdentityErrorDescriber>()
   .AddDefaultTokenProviders();
 
 builder.Services.AddAuthentication(options =>
@@ -220,19 +254,64 @@ builder.Services.AddAuthentication(options =>
         ValidateIssuer = false,
         ValidateAudience = false,
         ValidateLifetime = true,
-        RequireExpirationTime = false
+        RequireExpirationTime = true,
+        ClockSkew = TimeSpan.FromMinutes(1)
     };
 });
 
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
 var app = builder.Build();
+
+// ValidateOnStart greift sonst erst in app.Run(), also nach der DB-Initialisierung
+app.Services.GetRequiredService<IStartupValidator>().Validate();
 
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var context = services.GetRequiredService<MySqlDbContext>();
     var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+    var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
 
-    await DbInitializer.Initialize(context, roleManager);
+    await DbInitializer.Initialize(context, roleManager, userManager, builder.Configuration);
+}
+
+if (args.Contains("--import-data"))
+{
+    using var importScope = app.Services.CreateScope();
+    var importServices = importScope.ServiceProvider;
+    var knownMedicationsPath = Path.Combine(app.Environment.ContentRootPath, "src", "KnownMedications");
+
+    var csvPath = Path.Combine(knownMedicationsPath, "AlleMedikationenStrukturiert.csv");
+    if (File.Exists(csvPath))
+    {
+        await importServices.GetRequiredService<IKnownMedicationService>().RebuildFromCsvAsync(csvPath);
+        Console.WriteLine("Medikamente wurden importiert.");
+    }
+    else
+    {
+        Console.WriteLine($"CSV Datei nicht gefunden: {csvPath}");
+    }
+
+    var xmlPath = Path.Combine(knownMedicationsPath, "interaction_database.xml");
+    if (File.Exists(xmlPath))
+    {
+        var importResult = await importServices.GetRequiredService<IDrugInteractionService>().ImportDrugDataAsync(xmlPath);
+        Console.WriteLine(importResult.IsSuccess
+            ? "Wechselwirkungen wurden importiert."
+            : $"Import der Wechselwirkungen fehlgeschlagen: {importResult.ErrorMessage}");
+    }
+    else
+    {
+        Console.WriteLine($"XML Datei nicht gefunden: {xmlPath}");
+    }
+
+    return;
 }
 
 // Must run first, so everything after it sees the real client address
@@ -244,8 +323,8 @@ if (trustedProxies.Length > 0)
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 else
 {
@@ -258,7 +337,7 @@ app.UseHttpsRedirection();
 
 app.UseMiddleware<EmergencyHeadersMiddleware>();
 
-app.UseCors("AllowAll");
+app.UseCors(FrontendCorsPolicy);
 
 app.UseRateLimiter();
 
@@ -271,7 +350,7 @@ app.MapGet("/api/version", () => new
     version = typeof(Program).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
         .InformationalVersion
-});
+}).AllowAnonymous();
 
 app.MapObservabilityEndpoints();
 app.MapControllers();

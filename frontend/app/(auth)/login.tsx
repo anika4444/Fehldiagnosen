@@ -1,25 +1,25 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Link, useRouter } from "expo-router";
-import * as SecureStore from "expo-secure-store";
+import { isAxiosError } from "axios";
+import { Link } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
-  Platform,
   StyleSheet,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
 } from "react-native";
 
-import { login } from "@/api/userService";
+import { useAuth } from "@/auth/auth-context";
+import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
-import { ThemedText } from "@/components/themed-text";
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
+import { getErrorMessage } from "@/utils/errors";
 
 const LoginScreen = () => {
-  const router = useRouter();
+  const { signIn } = useAuth();
   const colorScheme = useColorScheme() ?? "light";
   const theme = Colors[colorScheme];
 
@@ -35,27 +35,17 @@ const LoginScreen = () => {
 
     setLoading(true);
     try {
-      const result = await login({ username, password });
-
-      if (result.isSuccess && result.data && result.data.token) {
-        const { token, expiration, patientId, firstName } = result.data;
-        if (Platform.OS === "web") {
-          localStorage.setItem("userToken", token);
-          localStorage.setItem("tokenExpiration", expiration);
-          localStorage.setItem("patientId", patientId);
-          localStorage.setItem("firstName", firstName ?? "");
-        } else {
-          await SecureStore.setItemAsync("userToken", String(token));
-          await SecureStore.setItemAsync("tokenExpiration", String(expiration));
-          await SecureStore.setItemAsync("patientId", String(patientId));
-          await SecureStore.setItemAsync("firstName", String(firstName ?? ""));
-        }
-
-        router.replace("/(tabs)");
-      }
-    } catch (error: any) {
-      const errorMsg =
-        error.response?.data?.errorMessage || "Prüfen Sie Ihre Zugangsdaten.";
+      // Nach erfolgreichem Login leitet das AuthGate in _layout.tsx weiter
+      await signIn({ username, password });
+    } catch (error) {
+      const fallback = "Prüfen Sie Ihre Zugangsdaten.";
+      // Backend-Fehler (z.B. falsches Passwort, Konto gesperrt) kommen als Text;
+      // andere Fehler stammen aus signIn (z.B. abgelaufenes Token)
+      const errorMsg = isAxiosError(error)
+        ? getErrorMessage(error, fallback)
+        : error instanceof Error && error.message
+          ? error.message
+          : fallback;
       Alert.alert("Login fehlgeschlagen", errorMsg);
     } finally {
       setLoading(false);

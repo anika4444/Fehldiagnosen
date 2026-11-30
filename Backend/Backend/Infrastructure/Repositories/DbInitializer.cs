@@ -6,9 +6,9 @@ namespace Backend.Infrastructure.Repositories
 {
     public static class DbInitializer
     {
-        public static async Task Initialize(MySqlDbContext context, RoleManager<IdentityRole> roleManager)
+        public static async Task Initialize(MySqlDbContext context, RoleManager<IdentityRole> roleManager, UserManager<ApplicationUser> userManager, IConfiguration configuration)
         {
-            context.Database.EnsureCreated();
+            await context.Database.MigrateAsync();
 
             string[] roleNames = { "Patient", "Arzt" };
             foreach (var roleName in roleNames)
@@ -20,6 +20,8 @@ namespace Backend.Infrastructure.Repositories
                 }
             }
 
+            await SeedDoctorAsync(userManager, configuration);
+
             if (!context.SymptomsDefinition.Any())
             {
                 var definitions = GetInitialSymptomDefinitions();
@@ -27,24 +29,69 @@ namespace Backend.Infrastructure.Repositories
                 await context.SaveChangesAsync();
             }
 
-            var existingLevels = await context.CommunicationLevels.ToListAsync<CommunicationLevel>();
+            var existingLevelNames = await context.CommunicationLevels.Select(l => l.Name).ToListAsync();
+            var missingLevels = GetInitialCommunicationLevels()
+                .Where(l => !existingLevelNames.Contains(l.Name))
+                .ToList();
 
-            if (existingLevels.Count < 3)
+            if (missingLevels.Any())
             {
-                context.CommunicationLevels.AddRange(new List<CommunicationLevel>
-                {
-                    new CommunicationLevel {
-                        Name = "L1",
-                        Description = "Basic",
-                        KiPrompt = "Nutze einfachste Alltagssprache ohne Fachwörter. Erkläre die Krankheit so, dass jeder sie sofort versteht.",
-                        ActionRecommendation = "Use simple language..."
-                    },
-                    new CommunicationLevel { Name = "L2", Description = "Medium", KiPrompt = "Nutze eine Mischung aus Alltagssprache und medizinischen Grundbegriffen", ActionRecommendation = "Use clear language..." },
-                    new CommunicationLevel { Name = "L3", Description = "Advanced", KiPrompt = "Nutze kompakten Klinik-Jargon und medizinische Fakten.", ActionRecommendation = "Use precise language..." }
-                });
-                            await context.SaveChangesAsync();
-                        }
+                context.CommunicationLevels.AddRange(missingLevels);
+                await context.SaveChangesAsync();
+            }
         }
+
+        private static async Task SeedDoctorAsync(UserManager<ApplicationUser> userManager, IConfiguration configuration)
+        {
+            var section = configuration.GetSection("SeedDoctor");
+            var userName = section["UserName"];
+            var password = section["Password"];
+
+            if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password))
+            {
+                return;
+            }
+
+            if (await userManager.FindByNameAsync(userName) != null)
+            {
+                return;
+            }
+
+            var doctor = new ApplicationUser
+            {
+                UserName = userName,
+                Email = section["Email"],
+                SecurityStamp = Guid.NewGuid().ToString()
+            };
+
+            var result = await userManager.CreateAsync(doctor, password);
+            if (result.Succeeded)
+            {
+                await userManager.AddToRoleAsync(doctor, "Arzt");
+            }
+            else
+            {
+                // z.B. wenn SeedDoctor:Password nicht den Passwort-Regeln aus Program.cs entspricht
+                Console.WriteLine($"Arzt-Konto '{userName}' konnte nicht angelegt werden: {string.Join(" ", result.Errors.Select(e => e.Description))}");
+            }
+        }
+
+        private static List<CommunicationLevel> GetInitialCommunicationLevels()
+        {
+            return new List<CommunicationLevel>
+            {
+                new CommunicationLevel {
+                    Name = "L1",
+                    Description = "Basic",
+                    KiPrompt = "Nutze einfachste Alltagssprache ohne Fachwörter. Erkläre die Krankheit so, dass jeder sie sofort versteht.",
+                    ActionRecommendation = "Use simple language..."
+                },
+                new CommunicationLevel { Name = "L2", Description = "Medium", KiPrompt = "Nutze eine Mischung aus Alltagssprache und medizinischen Grundbegriffen", ActionRecommendation = "Use clear language..." },
+                new CommunicationLevel { Name = "L3", Description = "Advanced", KiPrompt = "Nutze kompakten Klinik-Jargon und medizinische Fakten.", ActionRecommendation = "Use precise language..." }
+            };
+        }
+
+
         private static List<SymptomDefinition> GetInitialSymptomDefinitions()
         {
             return new List<SymptomDefinition>

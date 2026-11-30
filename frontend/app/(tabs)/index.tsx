@@ -5,18 +5,13 @@ import {
 } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useColorScheme,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
 import { Card } from "@/components/ui/card";
 import { HeaderView } from "@/components/ui/header-view";
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDiagnosis } from "@/hooks/use-diagnosis";
 import { useHealthTip } from "@/hooks/use-health-tip";
@@ -77,7 +72,7 @@ const Dashboard = () => {
   // Datum stabil halten, damit useSymptoms nicht in einer Endlosschleife lädt
   const today = useMemo(() => new Date(), []);
 
-  const { symptoms } = useSymptoms(patientId, today);
+  const { entries: symptoms } = useSymptoms(patientId, today);
   const { medications } = useMedications(patientId);
   const { entries: diagnoses } = useDiagnosis(patientId);
 

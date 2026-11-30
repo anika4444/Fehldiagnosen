@@ -2,7 +2,10 @@ import { useEffect } from "react";
 
 import { useExplainMedicalHistory } from "@/hooks/use-explain-medical-history";
 import { useFormattedDate } from "@/hooks/use-formatted-date";
-import { DiagnosisEntryResponse } from "@/types/diagnosis-type";
+import {
+  CONDITION_STATUS_LABELS,
+  DiagnosisEntryResponse,
+} from "@/types/diagnosis-type";
 
 import { DetailField } from "../ui/detail-field";
 import { ModalCard } from "../ui/modal-card";
@@ -13,7 +16,6 @@ interface DiagnosisCardProps {
   entry: DiagnosisEntryResponse;
   onEdit: (entry: DiagnosisEntryResponse) => void;
   onDelete: (entryId: number) => void;
-  onSave: (payload: any, id?: number) => Promise<void>;
 }
 
 export const DiagnosisCard = ({
@@ -21,7 +23,6 @@ export const DiagnosisCard = ({
   entry,
   onEdit,
   onDelete,
-  onSave,
 }: DiagnosisCardProps) => {
   const {
     aiExplanation,
@@ -29,13 +30,15 @@ export const DiagnosisCard = ({
     isExplaining,
     explain,
     setAiExplanation,
-  } = useExplainMedicalHistory(patientId, entry, onSave);
+    setAiDisclaimer,
+  } = useExplainMedicalHistory(patientId, entry);
 
   const formattedDiagnosisDate = useFormattedDate(entry.diagnosisDate);
 
   useEffect(() => {
     setAiExplanation(entry.aiExplanation || null);
-  }, [entry.aiExplanation, setAiExplanation]);
+    setAiDisclaimer(entry.disclaimer || null);
+  }, [entry.aiExplanation, entry.disclaimer, setAiExplanation, setAiDisclaimer]);
 
   return (
     <ModalCard
@@ -48,7 +51,14 @@ export const DiagnosisCard = ({
       <DetailField label="ICD-Code" value={entry.icdCode} />
       <DetailField label="Schweregrad" value={entry.severity} />
       <DetailField label="Seite" value={entry.sideLocalization} />
-      <DetailField label="Status" value={entry.status} />
+      <DetailField
+        label="Status"
+        value={
+          entry.conditionStatus != null
+            ? CONDITION_STATUS_LABELS[entry.conditionStatus]
+            : undefined
+        }
+      />
       <DetailField label="Symptome" value={entry.symptoms} />
       <DetailField label="Befunde" value={entry.findings} />
       <DetailField
@@ -61,9 +71,7 @@ export const DiagnosisCard = ({
       {aiExplanation && (
         <DetailField label="KI-Erklärung" value={aiExplanation} />
       )}
-      {aiExplanation && aiDisclaimer && (
-        <DetailField label="Hinweis" value={aiDisclaimer} />
-      )}
+      {aiExplanation && <DetailField label="Hinweis" value={aiDisclaimer} />}
       <PrimaryButton
         title="Mit KI erklären lassen"
         icon="chat-processing"

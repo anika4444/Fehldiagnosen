@@ -17,6 +17,13 @@ export interface CommunicationLevelResponse {
   actionRecommendation: string;
 }
 
+// Antwort-IDs sind nur innerhalb einer Frage eindeutig, deshalb immer mit Frage
+export interface SelectedCommunicationAnswer {
+  questionId: number;
+  answerId: number;
+}
+
 export interface CreateCommunicationLevelRequest {
-  selectedAnswerIds: number[];
+  // Genau eine Antwort pro Frage
+  answers: SelectedCommunicationAnswer[];
 }

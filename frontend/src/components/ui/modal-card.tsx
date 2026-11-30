@@ -10,8 +10,8 @@ import {
 import { Colors } from "@/constants/theme";
 import { useColorScheme } from "@/hooks/use-color-scheme.web";
 
-import { PrimaryButton } from "./primary-button";
 import { ThemedText } from "../themed-text";
+import { PrimaryButton } from "./primary-button";
 import { ThemedView } from "./themed-view";
 
 interface ModalCardProps {

@@ -1,9 +1,11 @@
 ﻿using Backend.Application.Services.CheckupService;
 using Backend.Application.Services.CheckupService.Dto;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Backend.Api.Controller;
 
+[Authorize]
 [ApiController]
 [Route("api/checkup")]
 public class CheckupController : BaseApiController
@@ -16,7 +18,7 @@ public class CheckupController : BaseApiController
     }
 
     [HttpGet("{patientId}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(CheckupSummaryResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> GenerateCheckupSummary(
@@ -28,11 +30,6 @@ public class CheckupController : BaseApiController
         var request = new CheckupSummaryRequest { From = from, To = to };
         var result = await _checkupService.GenerateCheckupSummary(patientId, userId, request);
 
-        if (result.IsSuccess)
-        {
-            return Ok(result.Data);
-        }
-
-        return HandleServiceError(result.ErrorType, result.ErrorMessage);
+        return ToActionResult(result);
     }
 }

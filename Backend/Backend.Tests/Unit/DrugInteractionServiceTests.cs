@@ -1,7 +1,9 @@
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Backend.Application.Common.Results;
 using Backend.Application.Repositories;
 using Backend.Application.Services.DrugInteractionService;
+using Backend.Application.Services.DrugInteractionService.Dto;
 using Backend.Domain.Entities;
 using Moq;
 
@@ -20,7 +22,8 @@ public class DrugInteractionServiceTests
             .Setup(t => t.TranslateToGermanAsync(It.IsAny<string>()))
             .ReturnsAsync((string text) => $"DE:{text}");
 
-        _service = new DrugInteractionService(_repository.Object, _translator.Object, NullLogger<DrugInteractionService>.Instance);
+        _service = new DrugInteractionService(_repository.Object, _translator.Object,
+            new MemoryCache(new MemoryCacheOptions()), NullLogger<DrugInteractionService>.Instance);
     }
 
     private static DrugInteraction Interaction(string targetName, string description) => new()
@@ -91,10 +94,10 @@ public class DrugInteractionServiceTests
         Assert.True(result.IsSuccess);
         Assert.Equal(
             [
-                "[WARNUNG] Wechselwirkung mit Warfarin: DE:Increased bleeding risk",
-                "[WARNUNG] Wechselwirkung mit Ibuprofen: DE:Reduced effect"
+                ("Warfarin", "DE:Increased bleeding risk"),
+                ("Ibuprofen", "DE:Reduced effect")
             ],
-            result.Data);
+            result.Data!.Select(w => (w.InteractingDrug, w.Description)));
     }
 
     [Fact]
@@ -111,7 +114,9 @@ public class DrugInteractionServiceTests
         var result = await _service.CheckInteractionsAsync("N02BA01", ["B01AA03"]);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(["[WARNUNG] Wechselwirkung mit Warfarin: Increased bleeding risk"], result.Data);
+        var warning = Assert.Single(result.Data!);
+        Assert.Equal("Warfarin", warning.InteractingDrug);
+        Assert.Equal("Increased bleeding risk", warning.Description);
     }
 
     [Fact]

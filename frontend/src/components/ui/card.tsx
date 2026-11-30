@@ -1,6 +1,7 @@
-import { StyleProp, StyleSheet, useColorScheme, ViewStyle } from "react-native";
+import { StyleProp, StyleSheet, ViewStyle } from "react-native";
 
 import { Colors } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 import { ThemedView } from "./themed-view";
 

@@ -9,7 +9,13 @@ STRIKTE MARKDOWN-REGELN FÜR DAS FRONTEND:
 3. FETTDRUCK STATT TABELLEN: Nutze stattdessen Listen, bei denen die Schlüsselwörter fettgedruckt sind (z.B. "- **Diagnose:** Übergewicht | **Status:** chronisch").
 4. ÜBERSCHRIFTEN: Nutze ### für deine Hauptüberschriften.
 5. Keine Emojis oder Smileys.
-6. Du stellst keine Diagnosen, sondern fasst nur zusammen.`;
+
+STRIKTE INHALTSREGELN (QUELLENBINDUNG):
+6. Du stellst keine Diagnosen, sondern fasst nur zusammen.
+7. Du ergänzt KEIN eigenes medizinisches Wissen. Nebenwirkungen, Wechselwirkungen, Risiken und medizinische Zusammenhänge darfst du nur nennen, wenn sie wörtlich oder sinngemäß in den gelieferten Daten stehen: entweder in den Einträgen des Patienten oder im Block GEPRÜFTE WIRKSTOFFDATEN.
+8. Fehlt für einen Punkt eine solche Angabe, schreibe "keine geprüften Angaben hinterlegt". Rate nicht und fülle keine Lücken auf.
+9. Angaben aus den geprüften Wirkstoffdaten kennzeichnest du mit der Quelle in Klammern, z.B. "(Quelle: DrugBank)". Angaben aus den Patienteneinträgen kennzeichnest du mit "(laut Eintrag)".
+10. Ursache-Wirkungs-Aussagen ("X verursacht Y") sind verboten, solange sie nicht so in den Daten stehen.`;
 
 /**
  * Baut den User-Prompt für die Checkup-Zusammenfassung aus den Patientendaten.
@@ -25,6 +31,8 @@ export function buildCheckupUserPrompt({
   diagnoses = [],
   medications = [],
   symptoms = [],
+  verifiedInteractions = [],
+  verifiedSource = "DrugBank",
 } = {}) {
   const fromDate = (from ?? "").slice(0, 10);
   const toDate = (to ?? "").slice(0, 10);
@@ -36,6 +44,15 @@ export function buildCheckupUserPrompt({
   const medicationsData = medications.length === 0
     ? "Keine Medikamente im angegebenen Zeitraum."
     : medications.map(m => `- Medikament: ${m.name} | Dosis: ${m.dosage ?? "-"} | Frequenz: ${m.intakeFrequency ?? "-"} | Indikation: ${m.indication ?? "-"}`).join("\n");
+
+  // Nur Daten aus der geprüften Wirkstoffdatenbank, keine KI-Ergänzung
+  const verifiedSideEffectsData = medications.length === 0
+    ? "Keine Medikamente im angegebenen Zeitraum."
+    : medications.map(m => `- Medikament: ${m.name} | ATC: ${m.atcCode ?? "-"} | Toxizität/Nebenwirkungen (Quelle: ${verifiedSource}): ${m.verifiedSideEffects ?? "keine geprüften Angaben hinterlegt"}`).join("\n");
+
+  const verifiedInteractionsData = verifiedInteractions.length === 0
+    ? "Keine geprüften Wechselwirkungen hinterlegt."
+    : verifiedInteractions.map(i => `- ${i} (Quelle: ${verifiedSource})`).join("\n");
 
   const symptomsData = symptoms.length === 0
     ? "Keine Symptome dokumentiert."
@@ -57,6 +74,13 @@ ${medicationsData}
 
 SYMPTOME:
 ${symptomsData}
+
+GEPRÜFTE WIRKSTOFFDATEN (einzige zulässige Quelle für Nebenwirkungen und Wechselwirkungen):
+Nebenwirkungen je Medikament:
+${verifiedSideEffectsData}
+
+Wechselwirkungen zwischen den Medikamenten:
+${verifiedInteractionsData}
 ${styleInstruction}
 
 Gliedere deine Antwort EXAKT in die folgenden vier Abschnitte. Denke an die DOPPELTEN LEERZEILEN zwischen allen Elementen!
@@ -65,13 +89,13 @@ Gliedere deine Antwort EXAKT in die folgenden vier Abschnitte. Denke an die DOPP
 (Liste die Diagnosen im folgenden Format auf: "- **Diagnose:** [Name] | **Status:** [Status] | **ICD-10:** [Code]". Falls keine vorliegen, schreibe das in einem Satz.)
 
 ### 2. Medikamentenübersicht und Hinweise
-(Liste die Medikamente im Format auf: "- **Medikament:** [Name] | **Dosis:** [Dosis] | **Nebenwirkungen:** [Mögliche Nebenwirkungen ergänzen]". Falls keine vorliegen, schreibe das in einem Satz.)
+(Liste die Medikamente im Format auf: "- **Medikament:** [Name] | **Dosis:** [Dosis] | **Nebenwirkungen:** [Kurzfassung aus GEPRÜFTE WIRKSTOFFDATEN mit Quelle, sonst 'keine geprüften Angaben hinterlegt']". Ergänze keine Nebenwirkungen aus eigenem Wissen. Nenne danach die geprüften Wechselwirkungen mit Quelle, falls vorhanden. Falls keine Medikamente vorliegen, schreibe das in einem Satz.)
 
 ### 3. Medizinische Zusammenhänge
-(Analysiere mögliche Verbindungen zwischen den Diagnosen, Medikamenten und den berichteten Symptomen in einer einfachen Bulletpoint-Liste.)
+(Nenne in einer einfachen Bulletpoint-Liste nur Verbindungen, die in den Daten belegt sind: die eingetragene Indikation eines Medikaments, ein vom Patienten eingetragener möglicher Auslöser eines Symptoms, eine geprüfte Wechselwirkung, oder ein dokumentiertes Symptom, das in den geprüften Nebenwirkungen eines Medikaments genannt wird. Formuliere solche Übereinstimmungen als Hinweis zur Abklärung, nicht als Ursache. Gibt es keine belegten Verbindungen, schreibe "keine geprüften Angaben hinterlegt".)
 
 ### 4. Wichtig für das nächste Arztgespräch
-(Liste konkrete Punkte oder Risiken für den nächsten Arzttermin in einer einfachen Bulletpoint-Liste auf.)
+(Liste in einer einfachen Bulletpoint-Liste Punkte für den nächsten Arzttermin auf, die sich direkt aus den Daten ergeben: z.B. geprüfte Wechselwirkungen, Symptome mit hoher Intensität, offene Notizen oder fehlende Angaben. Nenne keine eigenen Risikoeinschätzungen.)
 
 ---
 **Hinweis:** Diese Zusammenfassung dient rein der Information und ersetzt keine professionelle ärztliche Diagnose oder Beratung.`;

@@ -8,22 +8,22 @@ Bevor du loslegst, stelle sicher, dass du Folgendes bereit hast:
 
 - **Node.js**: Wird benötigt, um die Pakete über `npm` zu installieren
 - **Docker**
-- _(Optional)_ **Expo Go App**: Lade die App auf deinem Smartphone herunter, unabhängig davon, ob du iOS oder Android verwendest. Anschließend die IP deines PCs als `LAN_IP` in der `.env` im Projekt-Root eintragen (Vorlage: `.env.example`). Backend, Notfallportal und App lesen sie von dort
+- _(Optional)_ **Expo Go App**: Lade die App auf deinem Smartphone herunter, unabhängig davon, ob du iOS oder Android verwendest. Das Projekt nutzt **Expo SDK 55**, Expo Go muss also aktuell sein. Anschließend die IP deines PCs als `LAN_IP` in der `.env` im Projekt-Root eintragen (Vorlage: `.env.example`). Backend, Notfallportal und App lesen sie von dort
 - _(Optional)_ **Android Studio**: Falls du das Frontend lieber auf einem virtuellen Emulator am PC testen willst
 - **Visual Studio**: Mit .NET 10
 - **Python**: Für die Durchführung des Arztbrief-Scans
-- **.env**: Für unsere AI-Services (Unterordner _AI_) werden ein gültiger **API-Key** sowie die dazugehörigen **Umgebungsvariablen** benötigt
+- **.env**: Für unsere AI-Services (Unterordner _AI_) werden ein gültiger **API-Key** sowie die dazugehörigen **Umgebungsvariablen** benötigt. Eine Vorlage mit allen Variablen liegt unter `AI/.env.example`
 - **Drugbank XML**: Aus folgendem Link: https://fhvorarlberg-my.sharepoint.com/:f:/g/personal/asc9769_students_fhv_at/IgAba5IWyJyFTre7A00NZZYNAdOH0OawLz2UUscFsOQMz9w?e=TcmbgT
 
 ## ⚙️ Umgebungen & Befehle
 
 Derselbe Code läuft in drei Umgebungen. Was sich unterscheidet, steht in Konfigurationsdateien.
 
-| Umgebung | Zweck | Backend lädt | Config |
-|---|---|---|---|
-| `dev` | lokale Entwicklung | `appsettings.Development.json` | `config/dev.env` |
-| `test` | produktionsnaher Test (aktuell lokal) | `appsettings.Test.json` | `config/test.env` |
-| `prod` | Produktion (aktuell lokal zur Vorbereitung) | `appsettings.Production.json` | `config/prod.env` |
+| Umgebung | Zweck                                       | Backend lädt                   | Config            |
+| -------- | ------------------------------------------- | ------------------------------ | ----------------- |
+| `dev`    | lokale Entwicklung                          | `appsettings.Development.json` | `config/dev.env`  |
+| `test`   | produktionsnaher Test (aktuell lokal)       | `appsettings.Test.json`        | `config/test.env` |
+| `prod`   | Produktion (aktuell lokal zur Vorbereitung) | `appsettings.Production.json`  | `config/prod.env` |
 
 **Wo steht was?**
 
@@ -65,10 +65,10 @@ Bei `npm run dev` gehen Tastendrücke an Expo (z. B. `w` für Web, `a` für Andr
 
 Datenbank, AI-Service und Frontend laufen als Container ([docker-compose.yml](docker-compose.yml)). Das **Backend läuft bewusst außerhalb von Docker**, weil es die Windows-OCR nutzt. Es erreicht DB und AI-Service über `localhost`.
 
-| Teil | Image | Port |
-|---|---|---|
-| Datenbank | `mysql:8.0` | 3306 |
-| AI-Service | `fehldiagnosen-ai` ([AI/Dockerfile](AI/Dockerfile)) | 3000 |
+| Teil           | Image                                                                 | Port |
+| -------------- | --------------------------------------------------------------------- | ---- |
+| Datenbank      | `mysql:8.0`                                                           | 3306 |
+| AI-Service     | `fehldiagnosen-ai` ([AI/Dockerfile](AI/Dockerfile))                   | 3000 |
 | Frontend (Web) | `fehldiagnosen-frontend` ([frontend/Dockerfile](frontend/Dockerfile)) | 8080 |
 
 ```bash
@@ -102,7 +102,7 @@ CI -> Quality Gate -> Docker Build -> Image v1.x -> Registry -> Deploy
 - **Bei jedem Push** ([build.yml](.github/workflows/build.yml)): Tests, CodeQL, Audits und Lizenzchecks. Der Job `docker` baut die Images und startet dasselbe Image nacheinander mit dev- und test-Konfiguration, jeweils mit Konfigurationstest.
 - **Beim Release** ([release.yml](.github/workflows/release.yml)): Nach dem Quality Gate werden die Images mit der Version getaggt (`1.2.3`, `1.2`, `latest`) und in die GitHub Container Registry gepusht, z. B. `ghcr.io/anika4444/fehldiagnosen-ai:1.2.3`. Danach folgen das GitHub-Release, `deploy-test` und `deploy-prod`.
 - **Deploy:** Es gibt noch keine Server. Die Deploy-Jobs ziehen die Images deshalb aus der Registry und starten sie auf dem GitHub-Runner mit der Konfiguration der Umgebung, danach läuft der Konfigurationstest. Später wird nur der Start-Schritt durch einen Aufruf auf dem Server ersetzt.
-- **Freigabe für prod:** Unter *Settings → Environments → prod* „Required reviewers“ eintragen. Dann wartet `deploy-prod`, bis jemand freigibt. Dort kann auch pro Umgebung das Secret `AI_API_KEY` hinterlegt werden.
+- **Freigabe für prod:** Unter _Settings → Environments → prod_ „Required reviewers“ eintragen. Dann wartet `deploy-prod`, bis jemand freigibt. Dort kann auch pro Umgebung das Secret `AI_API_KEY` hinterlegt werden.
 
 Ein bestimmtes Release lokal starten:
 
@@ -113,32 +113,32 @@ docker compose --env-file config/test.env up -d --no-build --wait
 
 ## 🔭 Observability (Logs, Health, Metriken)
 
-| | Backend (:5238) | AI-Service (:3000) |
-|---|---|---|
-| Health (mit Abhängigkeiten) | `GET /api/health` | `GET /ai/health` |
+|                                | Backend (:5238)        | AI-Service (:3000)    |
+| ------------------------------ | ---------------------- | --------------------- |
+| Health (mit Abhängigkeiten)    | `GET /api/health`      | `GET /ai/health`      |
 | Liveness (nur „Prozess läuft“) | `GET /api/health/live` | `GET /ai/health/live` |
-| Metriken (Prometheus) | `GET /metrics` | `GET /metrics` |
+| Metriken (Prometheus)          | `GET /metrics`         | `GET /metrics`        |
 
 **Health:** Das Backend prüft die Datenbank und den AI-Service. HTTP 200 kommt nur, wenn beides erreichbar ist, sonst HTTP 503. Am Status im Body sieht man, was fehlt: `Degraded` heißt, der AI-Service ist weg (nur die KI-Funktionen fallen aus). `Unhealthy` heißt, die Datenbank ist weg. Der AI-Service prüft seine Konfiguration (API-Key, Modellnamen). Das Sprachmodell selbst ruft er dabei bewusst nicht auf, weil jeder Aufruf Geld kostet. Der Docker-`HEALTHCHECK` nutzt `/ai/health/live`.
 
 **Logs:** Beide Services schreiben strukturierte Logs: lokal als lesbare Zeile, in Docker bzw. außerhalb von `Development` als JSON (eine Zeile pro Ereignis). Jeder Request bekommt eine **Request-ID** (Header `X-Request-ID`). Das Backend reicht sie an den AI-Service weiter, so lassen sich die Logs beider Services zu einem Aufruf zusammenführen. Log-Level im AI-Service über `LOG_LEVEL` (`debug`, `info`, ...), im Backend über `Logging:LogLevel` in den `appsettings*.json`.
 
-> **Keine Patientendaten in Logs.** Geloggt werden nur Metadaten wie IDs, ICD-Code, Dauer, Anzahl der Versuche und Ergebnis, nie Arztbrief-Text, KI-Antworten, Header oder Request-Bodies. Erkannte Medikamente erscheinen nur auf Debug-Level.
+> **Keine Patientendaten in Logs.** Geloggt werden nur Metadaten wie IDs, ICD-Code, Dauer, Anzahl der Versuche und Ergebnis, nie Arztbrief-Text, KI-Antworten, Header, Request-Bodies oder Medikamentennamen (sie verraten, was ein Patient einnimmt). Bei Fehlern wird im Backend nur der Typ der Exception geloggt, weil ihr Text Inhalte aus der KI-Antwort enthalten kann.
 
 **Wichtige Metriken:**
 
-| Metrik | Bedeutung |
-|---|---|
-| `http_request_duration_seconds` | Anzahl, Dauer und Statuscode pro Endpoint (beide Services) |
-| `httpclient_request_duration_seconds` | Aufrufe des Backends an den AI-Service |
-| `aspnetcore_healthcheck_status` | Ergebnis der Health-Checks (1 = Healthy, 0.5 = Degraded, 0 = Unhealthy) |
-| `llm_request_duration_seconds`, `llm_requests_total` | Dauer und Erfolg der Sprachmodell-Aufrufe je Operation und Modell |
-| `ai_explain_validator_attempts`, `ai_explain_validator_results_total` | Wie oft der Validator eine Erklärung ablehnt (Qualität der KI-Antworten) |
-| `ai_icd_context_lookups_total`, `ai_invalid_responses_total` | ICD-Wissenskontext gefunden, unbrauchbare KI-Antworten |
-| `ai_service_errors_total` | Fehlgeschlagene KI-Aufrufe aus Sicht des Backends |
-| `medical_letter_ocr_duration_seconds`, `medical_letter_scans_total` | Dauer der Texterkennung, Ergebnisse der Arztbrief-Scans |
-| `medication_scans_total`, `auth_login_attempts_total`, `auth_registrations_total` | Medikamenten-Scans, Anmeldungen, Registrierungen |
-| `process_*`, `nodejs_*`, `dotnet_*` | CPU, Speicher, GC, Event-Loop |
+| Metrik                                                                            | Bedeutung                                                                |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `http_request_duration_seconds`                                                   | Anzahl, Dauer und Statuscode pro Endpoint (beide Services)               |
+| `httpclient_request_duration_seconds`                                             | Aufrufe des Backends an den AI-Service                                   |
+| `aspnetcore_healthcheck_status`                                                   | Ergebnis der Health-Checks (1 = Healthy, 0.5 = Degraded, 0 = Unhealthy)  |
+| `llm_request_duration_seconds`, `llm_requests_total`                              | Dauer und Erfolg der Sprachmodell-Aufrufe je Operation und Modell        |
+| `ai_explain_validator_attempts`, `ai_explain_validator_results_total`             | Wie oft der Validator eine Erklärung ablehnt (Qualität der KI-Antworten) |
+| `ai_icd_context_lookups_total`, `ai_invalid_responses_total`                      | ICD-Wissenskontext gefunden, unbrauchbare KI-Antworten                   |
+| `ai_service_errors_total`                                                         | Fehlgeschlagene KI-Aufrufe aus Sicht des Backends, Label `operation` = Endpoint (z. B. `explain`, `checkup-summary`) |
+| `medical_letter_scans_total`                                                      | Ergebnisse der Arztbrief-Scans (`success` oder Fehlertyp)                |
+| `medication_scans_total`, `auth_login_attempts_total`, `auth_registrations_total` | Medikamenten-Scans, Anmeldungen, Registrierungen                         |
+| `process_*`, `nodejs_*`, `dotnet_*`                                               | CPU, Speicher, GC, Event-Loop                                            |
 
 **Dashboard (optional):** Prometheus (Metriken), Loki (Logs), Grafana Alloy (sammelt die Logs ein) und Grafana starten mit einem vorkonfigurierten Dashboard ([monitoring/](monitoring/)):
 
@@ -151,12 +151,12 @@ npm run monitoring:down
 
 In Grafana öffnet sich direkt das Dashboard „ADAM – Übersicht“. Lesen geht ohne Login, zum Bearbeiten mit `admin` / `admin` anmelden (Passwort über `GRAFANA_ADMIN_PASSWORD` änderbar). Unter http://localhost:9090/targets sieht man, ob Prometheus beide Services erreicht.
 
-**Logs in Grafana:** Ganz unten im Dashboard steht der Abschnitt „Logs“ mit der Anzahl der Einträge je Pegel und den Log-Zeilen selbst. Oben lassen sich Service, Log-Pegel und **Request-ID** wählen. Die Request-ID steht im Antwort-Header `X-Request-ID`, damit sieht man alle Backend- und AI-Logs zu genau einem Aufruf. Für freie Abfragen: Grafana → *Explore* → Datenquelle *Loki*, z. B. `{service_name="backend"} | detected_level="Error"`.
+**Logs in Grafana:** Ganz unten im Dashboard steht der Abschnitt „Logs“ mit der Anzahl der Einträge je Pegel und den Log-Zeilen selbst. Oben lassen sich Service, Log-Pegel und **Request-ID** wählen. Die Request-ID steht im Antwort-Header `X-Request-ID`, damit sieht man alle Backend- und AI-Logs zu genau einem Aufruf. Für freie Abfragen: Grafana → _Explore_ → Datenquelle _Loki_, z. B. `{service_name="backend"} | detected_level="Error"`.
 
-| Quelle | Weg in Loki |
-|---|---|
-| AI-Service, DB, Frontend (Docker) | Alloy liest die Container-Logs über den Docker-Socket |
-| Backend (läuft auf dem Host) | OpenTelemetry/OTLP an Alloy (`localhost:4318`), nur wenn `OTEL_EXPORTER_OTLP_ENDPOINT` gesetzt ist (in `config/dev.env` voreingestellt) |
+| Quelle                            | Weg in Loki                                                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| AI-Service, DB, Frontend (Docker) | Alloy liest die Container-Logs über den Docker-Socket                                                                                   |
+| Backend (läuft auf dem Host)      | OpenTelemetry/OTLP an Alloy (`localhost:4318`), nur wenn `OTEL_EXPORTER_OTLP_ENDPOINT` gesetzt ist (in `config/dev.env` voreingestellt) |
 
 Logs werden 7 Tage aufbewahrt. Beim allerersten Start meldet Loki „timestamp too old“ für ältere Container-Logs, das ist harmlos. Die Alloy-Oberfläche unter http://localhost:12345 zeigt, ob die Pipeline läuft.
 
@@ -190,16 +190,18 @@ dotnet ef database update
 
 # 4. Optional: Falls die Datenbank über MySQL Workbench überprüft werden soll, kann eine Verbindung hergestellt werden. Die benötigten Verbindungsdaten befinden sich in der docker-compose.yml im Projekt-Root.
 
-# 5. Installiere die benötigte Python-Abhängigkeit für das Scannen des Arztbriefs. Führe dazu im bestehenden Terminal folgenden Befehl aus:
+# 5. Installiere die benötigten Python-Abhängigkeiten für das Scannen des Arztbriefs. Führe dazu im bestehenden Terminal folgende Befehle aus:
 python -m pip install presidio-analyzer
+# Lädt das deutsche Sprachmodell für die Anonymisierung (ca. 500 MB, nur beim ersten Mal nötig)
+python -m spacy download de_core_news_lg
 
 # 6. Starte nun dein Backend:
 dotnet run
 
-# 7. Nun müssen zwei Wissensdatenbanken geladen werden. Öffne hierfür Scalar -> http://localhost:5238/scalar/
-Navigiere in Scalar zum Tab "KnownMedication" und rufe folgende API-Endpoints auf:
-- post /api/known-medications/rebuild
-- post /api/known-medications/rebuild-interactions
+# 7. Nun müssen zwei Wissensdatenbanken geladen werden (Medikamente und Wechselwirkungen). Führe dazu einmalig in adam\Backend\Backend folgenden Befehl aus. Das Backend importiert beide Dateien und beendet sich danach wieder:
+dotnet run -- --import-data
+
+# 8. Arzt-Konto zum Testen: Über die Registrierung entstehen nur noch Patienten. In Development legt das Backend beim Start automatisch einen Arzt an (Benutzername: arzt, Passwort: Arzt2026Test, siehe SeedDoctor in appsettings.Development.json)
 ```
 
 ### 3. Frontend starten (Expo)
@@ -228,7 +230,10 @@ cd AI
 # 2. Installiere alle Abhängigkeiten des AI-Service (nur beim ersten Mal nötig)
 npm install
 
-# 3. Starte den AI-Service:
+# 3. Lege die Konfiguration an und trage API-Key, Base-URL und Modellnamen ein (nur beim ersten Mal nötig)
+cp .env.example .env
+
+# 4. Starte den AI-Service:
 node aiServices.js
 ```
 
@@ -287,12 +292,12 @@ $env:STRESS_BASE_URL = "http://localhost:5238"
 dotnet test Backend.slnx --filter "Category=Stress" --logger "console;verbosity=detailed"
 ```
 
-| Variable | Bedeutung | Standard |
-|---|---|---|
-| `STRESS_USERS` | gleichzeitige Benutzer | 20 |
-| `STRESS_ITERATIONS` | Durchläufe pro Benutzer | 10 |
-| `STRESS_MAX_P95_MS` | Grenzwert p95 der Medikamenten-Requests in ms | 2000 |
-| `STRESS_BASE_URL` | URL eines laufenden Backends | – (In-Memory-Backend + MySQL-Testdatenbank) |
+| Variable            | Bedeutung                                     | Standard                                    |
+| ------------------- | --------------------------------------------- | ------------------------------------------- |
+| `STRESS_USERS`      | gleichzeitige Benutzer                        | 20                                          |
+| `STRESS_ITERATIONS` | Durchläufe pro Benutzer                       | 10                                          |
+| `STRESS_MAX_P95_MS` | Grenzwert p95 der Medikamenten-Requests in ms | 2000                                        |
+| `STRESS_BASE_URL`   | URL eines laufenden Backends                  | – (In-Memory-Backend + MySQL-Testdatenbank) |
 
 In der CI (`.github/workflows/build.yml`) laufen die Jobs `test-backend`, `test-ai` und `test-frontend`. Die Build-Jobs hängen davon ab: Schlägt ein Test fehl, wird die Pipeline rot und es werden keine Artefakte gebaut.
 
@@ -314,11 +319,29 @@ npm run dev
 Das Portal läuft auf http://localhost:5173. Die Codes erstellst du in der App unter Daten > Notfallzugang.
 
 **Portal am Handy testen**
-Ein QR-Code zeigt standardmäßig auf `localhost` und funktioniert deshalb nur am PC. Für einen Test mit einem zweiten Handy im selben WLAN:
+Ohne `LAN_IP` zeigt der QR-Code auf `localhost` und funktioniert deshalb nur am PC. Für einen Test mit einem zweiten Handy im selben WLAN:
 
-- In `Backend/Backend/appsettings.json` unter `Emergency` bei `PortalBaseUrl` und `AllowedOrigins` die LAN-IP eintragen, z. B. `http://192.168.0.198:5173`
-- Im Ordner `emergency-portal` eine Datei `.env` anlegen mit `VITE_API_BASE_URL=http://192.168.0.198:5238/api`
-- Danach Backend und Portal neu starten. Die App baut die QR-Adresse beim nächsten Öffnen mit der neuen Adresse, ein bereits gespeichertes Sperrbild muss neu erstellt werden
+- Die IP des PCs als `LAN_IP` in der `.env` im Projekt-Root eintragen (dieselbe Einstellung wie für die App)
+- Backend und Portal neu starten. Das Backend nimmt dann `http://<LAN_IP>:5173` automatisch als QR-Ziel und erlaubten Origin, das Portal ruft die API unter `http://<LAN_IP>:5238/api` auf
+- Die App baut die QR-Adresse beim nächsten Öffnen neu, ein bereits gespeichertes Sperrbild muss neu erstellt werden
+- Nur für Sonderfälle: `VITE_API_BASE_URL` in `emergency-portal/.env` hat Vorrang vor `LAN_IP`
+
+### ⚠️ Änderungen durch das Refactoring (Review 1)
+
+- **Wissensdatenbanken:** Die Endpunkte `rebuild` und `rebuild-interactions` gibt es nicht mehr. Der Import läuft einmalig über `dotnet run -- --import-data` in `Backend/Backend` (siehe Schritt 7).
+- **Rollen:** Über die Registrierung entstehen nur noch Patienten. Ein Arzt-Konto wird in Development automatisch angelegt (`arzt` / `Arzt2026Test`, siehe Schritt 8). Wurde das Konto in einer bestehenden Datenbank schon früher angelegt, gilt dort weiterhin das alte Passwort `arzt123`.
+- **Login:** Das Token läuft nach 60 Minuten ab (`JwtSettings:ExpiresInMinutes` in `appsettings.json`). Danach ist ein neuer Login nötig.
+- **Passwort-Regeln:** Neue Passwörter brauchen mindestens 10 Zeichen, einen Groß- und einen Kleinbuchstaben, eine Ziffer und mindestens 4 verschiedene Zeichen. Bestehende Konten mit kürzeren Passwörtern können sich weiterhin anmelden.
+- **Login-Sperre:** Nach 5 falschen Passwörtern ist ein Konto für 15 Minuten gesperrt. Ein erfolgreicher Login setzt den Zähler zurück. Zum Entsperren während der Entwicklung kann in der Tabelle `AspNetUsers` die Spalte `LockoutEnd` auf `NULL` und `AccessFailedCount` auf `0` gesetzt werden.
+- **Login-Pflicht:** Alle Endpunkte außer Login und Registrierung verlangen ein Token. OpenAPI und Scalar bleiben in Development ohne Login erreichbar.
+- **AI-Service:** Der Dienst lauscht standardmäßig nur auf `127.0.0.1` (änderbar über `HOST`). Das Backend ruft ihn deshalb über `http://127.0.0.1:3000` statt `localhost` auf. Im Docker-Container ist `HOST=0.0.0.0` bereits in der [docker-compose.yml](docker-compose.yml) gesetzt.
+- **KI-Erklärungen:** Lehnt der Validator eine Erklärung auch nach dem letzten Versuch ab, antwortet der AI-Service mit HTTP 422, statt die ungeprüfte Erklärung auszuliefern.
+- **Checkup-Zusammenfassung:** Nebenwirkungen und Wechselwirkungen darf die KI nur aus den geprüften DrugBank-Daten übernehmen, die das Backend mitschickt (mit Quellenangabe). Fehlen solche Daten, steht dort „keine geprüften Angaben hinterlegt“.
+- **Uploads:** Der Medikamenten-Scan nimmt nur noch PNG oder JPEG bis 10 MB an, der Arztbrief-Scan PDF, PNG oder JPEG bis 10 MB. Das Format wird am Dateiinhalt erkannt, nicht an der Endung.
+- **CORS:** Das Backend erlaubt Browser-Zugriffe nur noch von den Origins unter `Cors:AllowedOrigins`. In `appsettings.Development.json` sind das `http://localhost:8081` und `http://127.0.0.1:8081` (Expo Web). In `appsettings.json` (test/prod) ist die Liste leer. Für die Web-App aus Docker (Port 8080) muss der Origin ergänzt werden, z. B. in `config/<env>.env` mit `Cors__AllowedOrigins__0=http://localhost:8080`. Ein `*` wird abgelehnt. Das Notfallportal hat eine eigene Regel (`Emergency:AllowedOrigins`), die App auf dem Handy ist nicht betroffen, weil sie keinen Origin mitschickt.
+- **Expo SDK 55:** Das Frontend wurde von SDK 54 auf 55 aktualisiert (React Native 0.83, React 19.2). Nach dem Pull einmal `npm install` im Ordner `frontend` und Expo mit `npx expo start -c` starten, damit der alte Cache verworfen wird.
+- **API-Typen:** `npm run generate:api` im Ordner `frontend` erzeugt die TypeScript-Typen aus der OpenAPI-Beschreibung des laufenden Backends (`src/api/generated/schema.ts`).
+- **Nur HTTP:** Frontend und Backend sprechen im lokalen Setup unverschlüsselt über `http://` (Port 5238). Login-Daten, Token und Gesundheitsdaten gehen dabei im Klartext durchs Netz. Das ist nur für die Entwicklung im eigenen, vertrauenswürdigen WLAN gedacht und darf nicht mit echten Patientendaten oder in öffentlichen Netzen verwendet werden. Für einen echten Betrieb muss das Backend über HTTPS erreichbar sein (z. B. hinter einem Reverse Proxy mit gültigem Zertifikat) und `EXPO_PUBLIC_API_URL` auf eine `https://`-Adresse zeigen. Das lokale Entwicklungszertifikat von ASP.NET (`https`-Profil, Port 7292) wird von Expo Go auf dem Handy nicht akzeptiert und ist deshalb hier kein Ersatz.
 
 ### 🚀 Verwendung der App
 
@@ -336,8 +359,7 @@ Möchtest du die App direkt auf dem PC im Browser öffnen?
 {
   "userName": "max",
   "email": "max.mustermann@fhv.at",
-  "password": "12345678",
-  "role": "Patient",
+  "password": "Mustermann2026",
   "firstName": "Max",
   "lastName": "Mustermann",
   "dateOfBirth": "2001-01-01",
