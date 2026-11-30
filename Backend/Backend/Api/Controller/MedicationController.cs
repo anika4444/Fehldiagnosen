@@ -103,8 +103,11 @@ public class MedicationController : BaseApiController
         );
 
         AppMetrics.MedicationScans.WithLabels(medication != null ? "match" : "no_match").Inc();
-        _logger.LogInformation("Medikamenten-Scan abgeschlossen ({ContentType}, {SizeKb} KB), Treffer in Datenbank: {Matched}",
-            mimeType, image.Length / 1024, medication != null);
+        if (_logger.IsEnabled(LogLevel.Information))
+        {
+            _logger.LogInformation("Medikamenten-Scan abgeschlossen ({ContentType}, {SizeKb} KB), Treffer in Datenbank: {Matched}",
+                mimeType, image.Length / 1024, medication != null);
+        }
 
         return Ok(new
         {

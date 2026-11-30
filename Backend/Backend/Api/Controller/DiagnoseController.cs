@@ -87,7 +87,10 @@ public class DiagnosisController : BaseApiController
         AppMetrics.MedicalLetterScans.WithLabels(result.IsSuccess ? "success" : result.ErrorType.ToString()).Inc();
         if (result.IsSuccess)
         {
-            _logger.LogInformation("Arztbrief-Scan für Patient {PatientId} erfolgreich ({Format})", patientId, format.Value);
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation("Arztbrief-Scan für Patient {PatientId} erfolgreich ({Format})", patientId, format.Value);
+            }
         }
         else
         {

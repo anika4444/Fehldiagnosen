@@ -41,3 +41,6 @@ app-example
 # generated native folders
 /ios
 /android
+
+# SonarQube / SonarScanner (lokale Analyse-Ausgabe)
+.scannerwork/

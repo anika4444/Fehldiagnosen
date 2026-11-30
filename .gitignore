@@ -40,6 +40,10 @@ web-build/
 .env.*
 !.env.example
 
+# --- SonarQube / SonarScanner (lokale Analyse-Ausgabe) ---
+**/.sonarqube/
+**/.scannerwork/
+
 # --- System ---
 .DS_Store
 Thumbs.db
