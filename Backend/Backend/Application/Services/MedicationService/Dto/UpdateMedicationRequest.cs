@@ -30,6 +30,7 @@ namespace Backend.Application.Services.MedicationService.Dto
 
         public EntryBy? EntryBy { get; set; }
 
+        [MaxLength(500)]
         public string? Notes { get; set; }
 
         public string? Substance { get; set; }
